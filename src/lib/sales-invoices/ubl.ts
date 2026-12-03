@@ -88,6 +88,10 @@ const COUNTRY_BY_NAME: Record<string, string> = {
   'özbekistan': 'UZ',
   'azerbaycan': 'AZ',
   'gürcistan': 'GE',
+  'moğolistan': 'MN',
+  mogolistan: 'MN',
+  'türkmenistan': 'TM',
+  turkmenistan: 'TM',
 };
 
 function countryCode(country: Node): string | null {

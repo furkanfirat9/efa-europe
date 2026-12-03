@@ -16,6 +16,7 @@ import {
   TrendyolError,
   type EfaturaEnv,
 } from './trendyol';
+import { resolveCountry, type ResolvedCountry } from './country';
 
 /**
  * Panelden e-Arşiv satış faturası kesme (/fatura).
@@ -78,6 +79,19 @@ const zeroVat = (taxableAmount: number) => ({
   ],
 });
 
+interface OrderRawAddress {
+  tracking_number?: string;
+  customer?: { address?: { country?: string } };
+  analytics_data?: { country?: string };
+}
+
+/** Siparişin teslimat ülkesi: önce ham Lotmi/Ozon verisi (customer.address.country), yoksa OzonOrder.customerCountry. */
+export function resolveOrderCountry(order: Pick<OzonOrder, 'customerCountry' | 'rawDataJson'>): ResolvedCountry {
+  const raw = order.rawDataJson as OrderRawAddress | null;
+  const rawCountry = raw?.customer?.address?.country?.trim() || raw?.analytics_data?.country?.trim() || order.customerCountry?.trim() || null;
+  return resolveCountry(rawCountry);
+}
+
 /** Fatura kesilebilir mi; kesilemiyorsa nedeni. Liste ve kesme aynı kuralı kullanır. */
 export function blockingReason(order: OzonOrder): string | null {
   if (order.status === 'cancelled') return 'Sipariş iptal edilmiş.';
@@ -87,6 +101,8 @@ export function blockingReason(order: OzonOrder): string | null {
   if (products.some((p) => !(Number(p.price) > 0) || !(Number(p.quantity) > 0))) return 'Ürün fiyatı ya da adedi eksik.';
   if (!order.customerName?.trim()) return 'Müşteri adı yok.';
   if (!order.inProcessAt) return 'Sipariş tarihi yok.';
+  const country = resolveOrderCountry(order);
+  if (!country.meta) return `Sipariş ülkesi tanınmadı (${country.raw}); eşlemeye eklenmeden fatura kesilmez.`;
   return null;
 }
 
@@ -110,8 +126,10 @@ function buildPayload(order: OzonOrder, fx: { rate: number; rateDate: Date }, in
     };
   });
   const total = round2(lines.reduce((s, l) => s + l.totalAmount, 0));
-  const tracking = (order.rawDataJson as { tracking_number?: string } | null)?.tracking_number?.trim();
-  const city = order.customerCity || order.customerRegion || 'Москва';
+  const tracking = (order.rawDataJson as OrderRawAddress | null)?.tracking_number?.trim();
+  const country = resolveOrderCountry(order).meta;
+  if (!country) throw new IssueError('Sipariş ülkesi çözümlenemedi.');
+  const city = order.customerCity || order.customerRegion || country.defaultCity;
 
   return {
     // DAP serisi portala (source PORTAL) kayıtlı; SYSTEM ile "default prefix not found" dönüyor.
@@ -129,10 +147,10 @@ function buildPayload(order: OzonOrder, fx: { rate: number; rateDate: Date }, in
       invoiceUuid,
     },
     receiverInfo: {
-      // Yabancı alıcı için GİB'in genel VKN'si; ad unvan olarak tek alanda.
-      taxId: '2222222222',
+      // Yabancı alıcı için GİB'in genel VKN'si (2222222222); Türkiye şahıs için 11111111111.
+      taxId: country.code === 'TR' ? '11111111111' : '2222222222',
       name: t(order.customerName!.trim()),
-      countryCode: 'RU',
+      countryCode: country.code,
       city: t(city),
       // İlçe zorunlu (şemada yok ama API 422 veriyor); Ozon ilçe vermiyor, bölge yazılır.
       district: t(order.customerRegion || city),
