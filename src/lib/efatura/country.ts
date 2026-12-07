@@ -120,7 +120,40 @@ const ALIASES: Record<string, string> = {
   'republic of turkey': 'TR',
 };
 
-const normalize = (s: string) => s.trim().replace(/\s+/g, ' ');
+// Lotmi / Ozon adresi bazen Rusça adın Latin yazımıyla geliyor ("Rossiya", 2026-12-07: invoice'ta 4 sipariş durdu).
+// Kiril adların Latin karşılıkları otomatik üretilir; elle yazılan Latin varyantlar da eklenir.
+const CYR: Record<string, string> = {
+  а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y',
+  к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f',
+  х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'shch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya',
+};
+const transliterate = (s: string) => s.replace(/[а-яё]/g, (ch) => CYR[ch] ?? ch);
+
+const EXTRA_LATIN: Record<string, string> = {
+  rossija: 'RU', rossia: 'RU', 'rossijskaja federatsija': 'RU', 'rossiyskaya federatsiya': 'RU',
+  kazakhstan: 'KZ', qazaqstan: 'KZ',
+  belarus: 'BY', belorussiya: 'BY', 'respublika belarus': 'BY',
+  azerbaidzhan: 'AZ', azerbaydzhan: 'AZ', azerbajdzhan: 'AZ',
+  armeniya: 'AM', armenija: 'AM', hayastan: 'AM',
+  kirgiziya: 'KG', kirgizija: 'KG', kyrgyzstan: 'KG',
+  uzbekistan: 'UZ', ozbekiston: 'UZ',
+  gruziya: 'GE', gruzija: 'GE', sakartvelo: 'GE',
+  mongoliya: 'MN', mongolija: 'MN',
+  turkmeniya: 'TM', turkmenija: 'TM',
+  turtsiya: 'TR', turcija: 'TR',
+};
+
+const normalize = (s: string) => s.trim().replace(/[.,]/g, ' ').replace(/\s+/g, ' ').trim();
+
+const INDEX: Record<string, string> = (() => {
+  const out: Record<string, string> = { ...EXTRA_LATIN };
+  for (const [key, code] of Object.entries(ALIASES)) {
+    out[key] = code;
+    const latin = transliterate(key);
+    if (latin !== key && !out[latin]) out[latin] = code;
+  }
+  return out;
+})();
 
 export interface ResolvedCountry {
   meta: CountryMeta | null;
@@ -138,10 +171,9 @@ export function resolveCountry(raw?: string | null): ResolvedCountry {
   if (!cleaned) {
     return { meta: LOTMI_COUNTRIES.RU, raw: null, fallback: true };
   }
-  const code =
-    ALIASES[cleaned.toLowerCase()] ??
-    ALIASES[cleaned.toLocaleLowerCase('tr-TR')] ??
-    null;
+  const lower = cleaned.toLowerCase();
+  const lowerTr = cleaned.toLocaleLowerCase('tr-TR');
+  const code = INDEX[lower] ?? INDEX[lowerTr] ?? INDEX[transliterate(lower)] ?? null;
   return {
     meta: code ? LOTMI_COUNTRIES[code] : null,
     raw: cleaned,
