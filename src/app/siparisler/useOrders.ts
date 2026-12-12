@@ -27,6 +27,9 @@ export interface AvailableSupplier {
   count: number;
 }
 
+/** Alış fiyatı (₺ ya da sitedeki €/zł tutarı) girilmiş mi? */
+const hasBuyPrice = (o: OrderItem) => Number(o.buyPrice) > 0 || Number(o.sourcePrice) > 0;
+
 /**
  * Yerel hafızadaki siparişleri anlık (0ms) filtreler ve sıralar
  */
@@ -48,9 +51,7 @@ function filterAndSortOrdersLocally(
         ['awaiting_deliver', 'awaiting_packaging', 'awaiting_registration'].includes(o.status)
       );
     } else if (status === 'uncalculated') {
-      res = res.filter(
-        (o) => o.status !== 'cancelled' && !(Number(o.buyPrice) > 0) && !(Number(o.sourcePrice) > 0)
-      );
+      res = res.filter((o) => o.status !== 'cancelled' && !hasBuyPrice(o));
     } else if (status === 'delivering') {
       res = res.filter((o) => ['delivering', 'driver_pickup'].includes(o.status));
     } else if (status === 'delivered') {
@@ -58,7 +59,8 @@ function filterAndSortOrdersLocally(
     } else if (status === 'cancelled') {
       res = res.filter((o) => o.status === 'cancelled');
     } else if (status === 'unfulfilled') {
-      res = res.filter((o) => o.missingFulfillment);
+      // Yalnız alış fiyatı (₺ ya da €/zł) girilmiş açık siparişler
+      res = res.filter((o) => o.missingFulfillment && hasBuyPrice(o));
     } else if (status === 'nodoc') {
       // Alış belgesi (Belge sütunu) yüklenmemiş, iptal edilmemiş siparişler
       res = res.filter((o) => o.status !== 'cancelled' && !o.documentName);

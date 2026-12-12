@@ -117,6 +117,7 @@ export interface StatusFilterOption {
   key: string;
   label: string;
   fullLabel: string;
+  description?: string;
   dotColor: string;
 }
 
@@ -127,6 +128,12 @@ export const STATUS_FILTER_OPTIONS: StatusFilterOption[] = [
   { key: 'delivered', label: 'Teslim Edilenler', fullLabel: 'Teslim Edilenler', dotColor: 'bg-emerald-500' },
   { key: 'cancelled', label: 'İptaller', fullLabel: 'İptal Edilenler', dotColor: 'bg-rose-500' },
   { key: 'uncalculated', label: 'Hesaplanmayanlar', fullLabel: 'Hesaplanmayanlar', dotColor: 'bg-purple-500' },
-  { key: 'unfulfilled', label: 'Fulfillment yok', fullLabel: "Fulfillment'a eklenmeyenler", dotColor: 'bg-orange-500' },
+  {
+    key: 'unfulfilled',
+    label: 'Fulfillment yok',
+    fullLabel: "Fulfillment'a eklenmeyenler",
+    description: 'Yalnız alış fiyatı girilmişler',
+    dotColor: 'bg-orange-500',
+  },
   { key: 'nodoc', label: 'Belgesiz', fullLabel: 'Belgesiz (alış belgesi yüklenmemiş)', dotColor: 'bg-sky-500' },
 ];

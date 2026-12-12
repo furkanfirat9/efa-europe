@@ -37,7 +37,7 @@ export async function loadTodos(now = new Date()): Promise<DashboardTodo[]> {
   const costSince = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth() - 1, 1) - MSK_MS);
 
   const [unfulfilled, awaiting, noCost, uninvoiced, warehouse] = await Promise.all([
-    ordersWithoutTaskWhere().then((where) => prisma.ozonOrder.count({ where })),
+    ordersWithoutTaskWhere({ withBuyPrice: true }).then((where) => prisma.ozonOrder.count({ where })),
     prisma.ozonOrder.findMany({
       where: { storeId: STORE, status: { in: OPEN_ORDER_STATUSES }, shipmentDate: { not: null } },
       select: { shipmentDate: true },
@@ -82,7 +82,7 @@ export async function loadTodos(now = new Date()): Promise<DashboardTodo[]> {
       label: "Fulfillment'a eklenmemiş",
       count: unfulfilled,
       href: '/siparisler?status=unfulfilled',
-      note: 'Sevkiyat görevi açılmamış açık siparişler',
+      note: 'Alışı girilmiş, sevkiyat görevi açılmamış açık siparişler',
       urgent: unfulfilled > 0,
     },
     {

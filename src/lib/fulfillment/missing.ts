@@ -6,14 +6,19 @@ export const OPEN_ORDER_STATUSES = ['awaiting_registration', 'awaiting_packaging
 
 /**
  * Avrupa mağazasının (store1) sevkiyat görevi (ArbitrageOrder) açılmamış açık siparişleri.
- * Fulfillment'taki sipariş seçici ile Siparişler sayfasındaki "Fulfillment'a eklenmeyenler" filtresi
- * aynı ölçütü kullanır; ikisi ayrılırsa seçicide görünen sipariş filtrede görünmez (ya da tersi).
+ *
+ * - Varsayılan (`withBuyPrice: false`): Fulfillment'taki sipariş seçici ve satır aksiyonu için tüm açık siparişler.
+ * - `withBuyPrice: true`: Siparişler sayfasındaki "Fulfillment'a eklenmeyenler" filtresi ve aynı filtreye giden
+ *   Dashboard yapılacaklar sayacı için yalnızca alış fiyatı (₺ ya da €/zł) girilmiş olanlar.
  */
-export async function ordersWithoutTaskWhere(): Promise<Prisma.OzonOrderWhereInput> {
+export async function ordersWithoutTaskWhere(opts?: {
+  withBuyPrice?: boolean;
+}): Promise<Prisma.OzonOrderWhereInput> {
   const records = await prisma.arbitrageOrder.findMany({ select: { ozonOrderId: true } });
   return {
     storeId: 'store1',
     status: { in: OPEN_ORDER_STATUSES },
     postingNumber: { notIn: records.map((r) => r.ozonOrderId) },
+    ...(opts?.withBuyPrice ? { OR: [{ buyPrice: { gt: 0 } }, { sourcePrice: { gt: 0 } }] } : {}),
   };
 }

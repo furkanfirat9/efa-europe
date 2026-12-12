@@ -153,6 +153,8 @@ export async function GET(request: NextRequest) {
             { OR: [{ sourcePrice: null }, { sourcePrice: { lte: 0 } }] },
           ],
         });
+      } else if (status === 'unfulfilled') {
+        andConditions.push(await ordersWithoutTaskWhere({ withBuyPrice: true }));
       } else {
         andConditions.push({ status });
       }

@@ -172,6 +172,7 @@ export function OrdersDataTable(props: OrdersDataTableProps) {
           options={STATUS_FILTER_OPTIONS.filter((o) => o.key !== 'all').map((o) => ({
             value: o.key,
             label: o.fullLabel,
+            description: o.description,
             dotClassName: o.dotColor,
           }))}
         />
