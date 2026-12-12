@@ -41,12 +41,16 @@ export async function GET(request: NextRequest) {
       console.warn('PostgreSQL fetch error, falling back to empty list:', dbErr);
     }
 
-    // 2. Fetch live status from LS API
-    let lsItems: any[] = [];
+    // 2. Fetch live status from LS API (en eskiden en yeniye döndüğü için tüm sayfalar çekilir)
+    const lsItems: any[] = [];
     try {
-      const lsRes = await getLSOrdersList(100);
-      if (lsRes.success && lsRes.items) {
-        lsItems = lsRes.items;
+      let pageToken: string | undefined;
+      for (let page = 0; page < 20; page++) {
+        const lsRes = await getLSOrdersList(100, pageToken);
+        if (!lsRes.success || !lsRes.items?.length) break;
+        lsItems.push(...lsRes.items);
+        pageToken = lsRes.page_next_token;
+        if (!pageToken) break;
       }
     } catch (lsErr) {
       console.warn('LS API fetch error:', lsErr);
