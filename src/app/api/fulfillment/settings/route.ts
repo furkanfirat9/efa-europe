@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { getLSSettings } from '@/lib/fulfillment/client';
 
+export const maxDuration = 60;
+
 export async function GET() {
   try {
     const data = await getLSSettings();

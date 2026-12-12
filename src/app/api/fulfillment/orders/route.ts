@@ -3,6 +3,8 @@ import { prisma } from '@/lib/db/prisma';
 import { uploadLabelPdf, deleteLabelPdf } from '@/lib/blob/blobClient';
 import { createLSOrders, cancelLSOrders, getLSOrdersList } from '@/lib/fulfillment/client';
 
+export const maxDuration = 60;
+
 function getFallbackPdfBase64(): string {
   return Buffer.from(
     '%PDF-1.4 1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/MediaBox[0 0 300 144]/Parent 2 0 R/Resources<<>>>>endobj xref 0 4 0000000000 65535 f 0000000009 00000 n 0000000058 00000 n 0000000115 00000 n trailer<</Size 4/Root 1 0 R>>startxref 205 %%EOF'

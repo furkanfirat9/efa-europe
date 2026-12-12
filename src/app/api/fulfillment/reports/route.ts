@@ -3,6 +3,8 @@ import { prisma } from '@/lib/db/prisma';
 import { uploadLabelPdf, deleteLabelPdf } from '@/lib/blob/blobClient';
 import { getLSGoodsPhotos } from '@/lib/fulfillment/client';
 
+export const maxDuration = 60;
+
 /**
  * GET /api/fulfillment/reports
  * 1. Background syncs any new photos from Logistics Solution API into PostgreSQL
