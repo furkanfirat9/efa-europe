@@ -20,7 +20,6 @@ import {
   Pencil,
   RefreshCw,
   Search,
-  ShoppingBag,
   Trash2,
   X,
 } from 'lucide-react';
@@ -45,6 +44,7 @@ import { Input } from '@/components/shadcn/input';
 import { Tabs, TabsList, TabsTrigger } from '@/components/shadcn/tabs';
 import { Textarea } from '@/components/shadcn/textarea';
 import { cn } from '@/lib/utils';
+import { EfaLogo } from '@/components/EfaLogo';
 import {
   detectLocaleFromNavigator,
   LOCALE_META,
@@ -641,18 +641,14 @@ export function WarehouseTracker({
     <div className="flex min-h-svh flex-col bg-bg-page text-foreground">
       {/* Üst Bar */}
       <header className="sticky top-0 z-20 border-b border-border bg-background">
-        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
           <button
             type="button"
             onClick={clearAllCards}
-            className="flex items-center gap-2 font-medium transition-opacity hover:opacity-80"
+            className="inline-flex items-center transition-opacity hover:opacity-85"
+            aria-label="EFA"
           >
-            <div className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
-              <ShoppingBag className="size-4" />
-            </div>
-            <span className="text-sm font-semibold tracking-tight">EFA Europe</span>
-            <span className="text-border">/</span>
-            <span className="text-sm font-normal text-muted-foreground">{t.brandSub}</span>
+            <EfaLogo />
           </button>
 
           <div className="flex items-center gap-1.5 sm:gap-2">
@@ -712,11 +708,11 @@ export function WarehouseTracker({
       {/* Merkez Sahne: Boşken yalnızca ortalanmış barkod okuma, okutuldukça ardışık kartlar */}
       <main
         className={cn(
-          'mx-auto flex w-full max-w-4xl flex-1 flex-col px-4 pr-14 sm:px-6 sm:pr-16',
-          hasCards ? 'gap-5 py-6' : 'items-center justify-center py-16'
+          'mx-auto flex w-full flex-1 flex-col px-4 pr-14 sm:px-6 sm:pr-16',
+          hasCards ? 'max-w-6xl gap-5 py-6' : 'max-w-4xl items-center justify-center py-16'
         )}
       >
-        <section className={cn('w-full', hasCards ? 'max-w-none' : 'max-w-lg')}>
+        <section className={cn('w-full', hasCards ? 'max-w-[820px]' : 'max-w-lg')}>
           {!hasCards && (
             <h1 className="mb-4 text-center text-xl font-semibold tracking-tight text-foreground">
               {t.searchTitle}
@@ -816,12 +812,19 @@ export function WarehouseTracker({
           <div className="flex flex-col gap-5">
             {scannedGroups.map((group) => {
               const isHighlighted = highlightState?.tracking === group.tracking;
+              const notedOrders = group.orders
+                .map((order, idx) => ({ order, idx }))
+                .filter((x) => Boolean(x.order.warehouseNote));
+
               return (
               <div
                 key={group.tracking}
+                className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,820px)_minmax(260px,1fr)] lg:items-start lg:gap-5"
+              >
+              <div
                 className={cn(
                   'relative overflow-hidden rounded-xl border border-border bg-card shadow-xs',
-                  group.isMultiOrder && 'border-l-[3px] border-l-foreground',
+                  group.isMultiOrder && 'border-l-[3px] border-l-[#132a52]',
                   group.hasCancelled && 'border-l-[3px] border-l-destructive'
                 )}
               >
@@ -848,7 +851,7 @@ export function WarehouseTracker({
                   </svg>
                 )}
                 {/* Koli Başlık Şeridi */}
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-muted/40 px-4 py-2.5 sm:px-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-muted/30 px-4 py-2.5 sm:px-5">
                   <div className="flex flex-wrap items-center gap-2.5">
                     <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                       {t.trackingLabel}
@@ -856,24 +859,28 @@ export function WarehouseTracker({
                     <button
                       type="button"
                       onClick={() => handleCopy(group.tracking)}
-                      className="group inline-flex items-center gap-1.5 rounded-md bg-background px-2 py-0.5 font-mono text-sm font-semibold tracking-tight text-foreground ring-1 ring-border transition-colors hover:bg-accent"
+                      className="group inline-flex items-center gap-1.5 rounded-md bg-background px-2.5 py-0.5 font-mono text-sm font-semibold tracking-tight text-foreground ring-1 ring-border transition-colors hover:border-foreground/30 hover:bg-accent"
                       title={t.copyTracking}
                     >
                       <span>{group.tracking}</span>
                       {copiedValue === group.tracking ? (
-                        <Check className="size-3.5 text-foreground" />
+                        <Check className="size-3.5 text-emerald-600" />
                       ) : (
-                        <Copy className="size-3 text-muted-foreground opacity-60 transition-opacity group-hover:opacity-100" />
+                        <Copy className="size-3 text-muted-foreground opacity-55 transition-opacity group-hover:opacity-100" />
                       )}
                     </button>
 
-                    <Badge
-                      variant={group.isMultiOrder ? 'default' : 'secondary'}
-                      className="font-medium tabular-nums"
-                    >
-                      {t.ordersCount(group.orderCount)}
-                    </Badge>
+                    {group.isMultiOrder ? (
+                      <span className="inline-flex items-center rounded-md bg-[#132a52] px-2 py-0.5 text-xs font-semibold text-white tabular-nums">
+                        {t.ordersCount(group.orderCount)}
+                      </span>
+                    ) : (
+                      <span className="text-xs text-muted-foreground tabular-nums">
+                        {t.ordersCount(group.orderCount)}
+                      </span>
+                    )}
 
+                    <span className="text-xs text-muted-foreground/60">·</span>
                     <span className="text-xs text-muted-foreground tabular-nums">
                       {t.itemsCount(group.totalItems)}
                     </span>
@@ -899,7 +906,7 @@ export function WarehouseTracker({
 
                 {/* Birleşik Koli Uyarı Satırı */}
                 {group.isMultiOrder && (
-                  <div className="border-b border-border bg-muted/20 px-4 py-2 text-xs font-medium text-foreground sm:px-5">
+                  <div className="border-b border-[#c8d6eb] bg-[#eef3fa] px-4 py-2 text-xs font-medium text-[#0f2347] sm:px-5">
                     {t.multiOrderBanner(group.orderCount)}
                   </div>
                 )}
@@ -917,204 +924,199 @@ export function WarehouseTracker({
                   {group.orders.map((order, idx) => {
                     const isCancelled = order.ozonStatus === 'cancelled';
                     const primaryImage = order.items.find((it) => it.image)?.image || null;
-                    const primaryTitle = order.items[0]?.name || order.ozonOrderId;
+                    const primaryItem = order.items[0];
+                    const primaryTitle = primaryItem?.name || order.ozonOrderId;
+                    const hasSplitBarcode = order.lsBarcode !== group.tracking;
+                    const isMultiQty = order.totalQuantity > 1;
 
                     return (
                       <div
                         key={`${order.ozonOrderId}-${order.lsBarcode}`}
                         className={cn(
-                          'flex flex-col gap-4 p-4 sm:flex-row sm:items-start sm:p-5',
-                          group.isMultiOrder && idx % 2 === 1 && 'bg-muted/20',
-                          isCancelled && 'bg-destructive/[0.04]'
+                          'flex flex-col sm:flex-row sm:items-stretch',
+                          isCancelled && 'bg-destructive/[0.03]'
                         )}
                       >
-                        {/* Ürün Görseli */}
-                        <div className="flex items-start gap-3 sm:block">
+                        {/* Sol: Boydan Ürün Görseli */}
+                        <div className="relative flex h-44 w-full shrink-0 items-center justify-center border-b border-border bg-white p-4 sm:h-auto sm:min-h-48 sm:w-44 sm:border-r sm:border-b-0 md:w-48">
+                          {group.isMultiOrder && (
+                            <span className="pointer-events-none absolute top-3 left-3 z-10 inline-flex size-6 items-center justify-center rounded-md bg-[#132a52] text-xs font-semibold text-white tabular-nums">
+                              {idx + 1}
+                            </span>
+                          )}
                           {primaryImage ? (
                             <button
                               type="button"
                               onClick={() => setPreviewImage({ src: primaryImage, title: primaryTitle })}
-                              className="flex size-20 shrink-0 cursor-zoom-in items-center justify-center overflow-hidden rounded-md border border-border bg-white p-1.5 transition-colors hover:border-foreground/40 sm:size-24"
+                              className="group flex size-full cursor-zoom-in items-center justify-center"
                               aria-label={t.zoomImage}
                             >
                               <img
                                 src={primaryImage}
                                 alt={primaryTitle}
-                                className="max-h-full max-w-full object-contain"
+                                className="max-h-40 max-w-full object-contain transition-transform duration-150 group-hover:scale-[1.03] sm:max-h-48"
                                 loading="lazy"
                               />
                             </button>
                           ) : (
-                            <div className="flex size-20 shrink-0 items-center justify-center rounded-md border border-border bg-muted/40 text-muted-foreground sm:size-24">
-                              <Package className="size-6 stroke-[1.5]" />
+                            <div className="flex size-full items-center justify-center text-muted-foreground/50">
+                              <Package className="size-10 stroke-[1.25]" />
                             </div>
                           )}
-
-                          {/* Mobilde fotoğraf yanında Ozon numarası */}
-                          <div className="flex flex-1 flex-col gap-1.5 sm:hidden">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              {group.isMultiOrder && (
-                                <span className="inline-flex size-5 items-center justify-center rounded bg-foreground text-[11px] font-semibold text-background tabular-nums">
-                                  {idx + 1}
-                                </span>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => handleCopy(order.ozonOrderId)}
-                                className="inline-flex items-center gap-1 font-mono text-sm font-semibold text-foreground"
-                              >
-                                <span>{order.ozonOrderId}</span>
-                                <Copy className="size-3 text-muted-foreground" />
-                              </button>
-                            </div>
-                            {isCancelled && (
-                              <Badge variant="destructive" className="w-fit text-[11px]">
-                                {t.statuses.cancelled}
-                              </Badge>
-                            )}
-                          </div>
                         </div>
 
-                        {/* Orta: Sipariş ve Ürün Detayları */}
-                        <div className="flex min-w-0 flex-1 flex-col gap-2">
-                          {/* Masaüstü Ozon Sipariş Satırı */}
-                          <div className="hidden flex-wrap items-center gap-2 sm:flex">
-                            {group.isMultiOrder && (
-                              <span className="inline-flex size-5 items-center justify-center rounded bg-foreground text-[11px] font-semibold text-background tabular-nums">
-                                {idx + 1}
-                              </span>
-                            )}
-                            <span className="text-xs text-muted-foreground">{t.ozonOrderLabel}</span>
-                            <button
-                              type="button"
-                              onClick={() => handleCopy(order.ozonOrderId)}
-                              className="group inline-flex items-center gap-1.5 rounded px-1.5 py-0.5 font-mono text-sm font-semibold text-foreground transition-colors hover:bg-muted"
-                              title={t.copyOrderId}
-                            >
-                              <span>{order.ozonOrderId}</span>
-                              {copiedValue === order.ozonOrderId ? (
-                                <Check className="size-3.5 text-foreground" />
-                              ) : (
-                                <Copy className="size-3 text-muted-foreground opacity-50 group-hover:opacity-100" />
-                              )}
-                            </button>
-
-                            {order.lsBarcode !== group.tracking && (
-                              <button
-                                type="button"
-                                onClick={() => handleCopy(order.lsBarcode)}
-                                className="group inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/50 px-2 py-0.5 font-mono text-xs font-medium text-foreground transition-colors hover:border-foreground/40 hover:bg-muted"
-                                title={t.copyLsBarcode}
-                              >
-                                {order.splitIndex !== null ? (
-                                  <>
-                                    <span>{group.tracking}</span>
-                                    <span className="-ml-1 rounded bg-foreground px-1 py-0.25 text-[11px] font-bold text-background tabular-nums">
-                                      -{order.splitIndex}
-                                    </span>
-                                  </>
-                                ) : (
-                                  <span>{order.lsBarcode}</span>
-                                )}
-                                {copiedValue === order.lsBarcode ? (
-                                  <Check className="size-3 text-foreground" />
-                                ) : (
-                                  <Copy className="size-3 text-muted-foreground opacity-60 group-hover:opacity-100" />
-                                )}
-                              </button>
-                            )}
-
-                            {isCancelled && (
-                              <Badge variant="destructive" className="text-[11px]">
-                                {t.statuses.cancelled}
-                              </Badge>
-                            )}
-                          </div>
-
-                          {order.lsBarcode !== group.tracking && (
-                            <div className="sm:hidden">
-                              <button
-                                type="button"
-                                onClick={() => handleCopy(order.lsBarcode)}
-                                className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/50 px-2 py-0.5 font-mono text-xs font-medium text-foreground"
-                                title={t.copyLsBarcode}
-                              >
-                                {order.splitIndex !== null ? (
-                                  <>
-                                    <span>{group.tracking}</span>
-                                    <span className="-ml-1 rounded bg-foreground px-1 py-0.25 text-[11px] font-bold text-background tabular-nums">
-                                      -{order.splitIndex}
-                                    </span>
-                                  </>
-                                ) : (
-                                  <span>{order.lsBarcode}</span>
-                                )}
-                                {copiedValue === order.lsBarcode ? (
-                                  <Check className="size-3 text-foreground" />
-                                ) : (
-                                  <Copy className="size-3 text-muted-foreground" />
-                                )}
-                              </button>
-                            </div>
-                          )}
-
-                          {/* Ürün Satırları */}
-                          <div className="flex flex-col gap-2">
+                        {/* Sağ: 3 Katmanlı Düzenli Bilgi Akışı */}
+                        <div className="flex min-w-0 flex-1 flex-col gap-3.5 p-4 sm:p-5">
+                          {/* Katman 1: Ürün Başlığı (Marka · Model + Ürün Adı) */}
+                          <div className="flex flex-col gap-1.5">
                             {order.items.map((item, itemIdx) => {
                               const showPart =
                                 item.partNumber &&
                                 item.partNumber.trim().toLowerCase() !==
                                   (item.offerId || '').trim().toLowerCase();
-                              const isMultiQty = item.quantity > 1;
+                              const itemMultiQty = item.quantity > 1;
 
                               return (
                                 <div
                                   key={`${order.ozonOrderId}-item-${itemIdx}`}
-                                  className="flex flex-col gap-1"
+                                  className={cn(
+                                    'flex flex-col gap-1',
+                                    itemIdx > 0 && 'border-t border-border/60 pt-2'
+                                  )}
                                 >
-                                  <div className="flex flex-wrap items-center gap-1.5">
+                                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                                     {item.brand && (
-                                      <Badge variant="secondary" className="text-xs font-medium">
+                                      <span className="font-semibold tracking-wide text-muted-foreground uppercase">
                                         {item.brand}
-                                      </Badge>
-                                    )}
-                                    {item.offerId && (
-                                      <Badge
-                                        variant="outline"
-                                        className="font-mono text-xs font-semibold text-foreground"
-                                      >
-                                        {item.offerId}
-                                      </Badge>
-                                    )}
-                                    {showPart && (
-                                      <span className="font-mono text-xs text-muted-foreground">
-                                        {item.partNumber}
                                       </span>
                                     )}
-                                    <Badge
-                                      variant={isMultiQty ? 'destructive' : 'secondary'}
-                                      className="text-xs tabular-nums"
-                                    >
-                                      {isMultiQty ? t.qtyAttention(item.quantity) : t.qtyUnit(item.quantity)}
-                                    </Badge>
+                                    {item.brand && item.offerId && (
+                                      <span className="text-border">·</span>
+                                    )}
+                                    {item.offerId && (
+                                      <span className="font-mono font-semibold text-foreground">
+                                        {item.offerId}
+                                      </span>
+                                    )}
+                                    {showPart && (
+                                      <span className="font-mono text-muted-foreground">
+                                        ({item.partNumber})
+                                      </span>
+                                    )}
+                                    {order.items.length > 1 && (
+                                      <span
+                                        className={cn(
+                                          'ml-auto font-medium tabular-nums',
+                                          itemMultiQty ? 'text-destructive' : 'text-muted-foreground'
+                                        )}
+                                      >
+                                        ×{item.quantity}
+                                      </span>
+                                    )}
+                                    {itemIdx === 0 && isCancelled && (
+                                      <Badge variant="destructive" className="ml-auto h-5 px-1.5 text-[10px]">
+                                        {t.statuses.cancelled}
+                                      </Badge>
+                                    )}
                                   </div>
-                                  <p className="text-sm leading-snug text-foreground">{item.name}</p>
+                                  <p className="text-sm font-medium leading-snug text-foreground">
+                                    {item.name}
+                                  </p>
                                 </div>
                               );
                             })}
                           </div>
 
-                          {/* Ağırlık & Ölçüler */}
-                          {!order.parcelEstimated && (
-                            <p className="text-xs text-muted-foreground tabular-nums">
-                              {formatWeight(order.weightGr)} ·{' '}
-                              {formatDimensionsCm(order.lengthMm, order.widthMm, order.heightMm)}
-                            </p>
-                          )}
+                          {/* Katman 2: Hizalı Bilgi Izgarası (Ozon Sipariş No | Adet & Ölçü | Sistem Barkodu) */}
+                          <div
+                            className={cn(
+                              'grid grid-cols-1 gap-3 rounded-lg border border-border/80 bg-muted/30 p-3 sm:gap-4',
+                              hasSplitBarcode ? 'sm:grid-cols-3' : 'sm:grid-cols-2'
+                            )}
+                          >
+                            {/* Ozon Sipariş No */}
+                            <div className="flex min-w-0 flex-col gap-1">
+                              <span className="text-[11px] font-medium text-muted-foreground">
+                                {t.ozonOrderLabel}
+                              </span>
+                              <div>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopy(order.ozonOrderId)}
+                                  className="group inline-flex max-w-full items-center gap-1.5 rounded-md bg-brand-soft px-2 py-0.5 font-mono text-sm font-semibold text-brand transition-colors hover:bg-brand/15"
+                                  title={t.copyOrderId}
+                                >
+                                  <span className="truncate">{order.ozonOrderId}</span>
+                                  {copiedValue === order.ozonOrderId ? (
+                                    <Check className="size-3.5 shrink-0 text-emerald-600" />
+                                  ) : (
+                                    <Copy className="size-3 shrink-0 opacity-60 group-hover:opacity-100" />
+                                  )}
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Birleşik Koli Sistem Barkodu (-1 / -2) */}
+                            {hasSplitBarcode && (
+                              <div className="flex min-w-0 flex-col gap-1">
+                                <span className="text-[11px] font-medium text-muted-foreground">
+                                  {t.lsBarcodeLabel}
+                                </span>
+                                <div>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCopy(order.lsBarcode)}
+                                    className="group inline-flex max-w-full items-center gap-1 rounded-md border border-border bg-background px-2 py-0.5 font-mono text-xs font-medium text-foreground transition-colors hover:border-foreground/40"
+                                    title={t.copyLsBarcode}
+                                  >
+                                    {order.splitIndex !== null ? (
+                                      <>
+                                        <span className="truncate">{group.tracking}</span>
+                                        <span className="shrink-0 rounded bg-[#132a52] px-1 py-0.25 text-[11px] font-bold text-white tabular-nums">
+                                          -{order.splitIndex}
+                                        </span>
+                                      </>
+                                    ) : (
+                                      <span className="truncate">{order.lsBarcode}</span>
+                                    )}
+                                    {copiedValue === order.lsBarcode ? (
+                                      <Check className="size-3 shrink-0 text-emerald-600" />
+                                    ) : (
+                                      <Copy className="size-3 shrink-0 text-muted-foreground opacity-60 group-hover:opacity-100" />
+                                    )}
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Adet & Ölçü */}
+                            <div className="flex min-w-0 flex-col gap-1">
+                              <span className="text-[11px] font-medium text-muted-foreground">
+                                {t.qtyAndParcelLabel}
+                              </span>
+                              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                                {isMultiQty ? (
+                                  <span className="inline-flex items-center rounded bg-destructive/10 px-1.5 py-0.5 text-xs font-semibold text-destructive tabular-nums">
+                                    {t.qtyAttention(order.totalQuantity)}
+                                  </span>
+                                ) : (
+                                  <span className="text-sm font-semibold text-foreground tabular-nums">
+                                    {t.qtyUnit(order.totalQuantity)}
+                                  </span>
+                                )}
+                                {!order.parcelEstimated && (
+                                  <span className="text-xs text-muted-foreground tabular-nums">
+                                    {formatWeight(order.weightGr)} ·{' '}
+                                    {formatDimensionsCm(order.lengthMm, order.widthMm, order.heightMm)}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
 
                           {/* Parçalı Koli Bilgisi */}
                           {order.totalParcelsForOrder > 1 && (
-                            <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2.5 py-1.5 text-xs text-foreground">
+                            <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-brand/20 bg-brand-soft px-3 py-1.5 text-xs text-foreground">
                               <span className="font-medium">
                                 {t.splitParcelNotice(order.totalParcelsForOrder)}
                               </span>
@@ -1126,7 +1128,7 @@ export function WarehouseTracker({
                                       key={other}
                                       type="button"
                                       onClick={() => lookupAndAdd(other)}
-                                      className="font-mono font-medium text-foreground underline underline-offset-2 hover:opacity-75"
+                                      className="font-mono font-semibold text-brand underline underline-offset-2 hover:opacity-80"
                                     >
                                       {other}
                                     </button>
@@ -1136,72 +1138,152 @@ export function WarehouseTracker({
                             </div>
                           )}
 
-                          {/* Depoya Özel Not */}
+                          {/* Depoya Özel Not (yalnızca lg altı dar ekranlarda kart içinde) */}
                           {order.warehouseNote && (
-                            <div className="border-l-2 border-l-foreground bg-muted/40 px-3 py-2 text-xs text-foreground">
-                              <div className="mb-0.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                                {t.warehouseNoteTitle}
-                              </div>
-                              <p className="whitespace-pre-wrap leading-relaxed">{order.warehouseNote}</p>
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Sağ: Ozon Etiket PDF ve (Yalnız Admin İçin) Not Düzenleme */}
-                        <div className="flex shrink-0 flex-row flex-wrap items-center gap-2 sm:flex-col sm:items-end">
-                          {order.hasLabel ? (
-                            <div className="flex items-center gap-1.5">
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                asChild
-                                className="h-8 gap-1.5 whitespace-nowrap text-xs"
-                              >
-                                <a
-                                  href={`/api/depo/label/${encodeURIComponent(order.ozonOrderId)}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                >
-                                  <span>{t.openLabel}</span>
-                                  <ArrowUpRight className="size-3.5 text-muted-foreground" />
-                                </a>
-                              </Button>
-                              <Button
-                                variant="outline"
-                                size="icon"
-                                asChild
-                                className="size-8 shrink-0"
-                                title={t.downloadLabel}
-                                aria-label={t.downloadLabel}
-                              >
-                                <a
-                                  href={`/api/depo/label/${encodeURIComponent(order.ozonOrderId)}?download=1`}
-                                >
-                                  <Download className="size-3.5" />
-                                </a>
-                              </Button>
-                            </div>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">{t.noLabel}</span>
-                          )}
-
-                          {isAdmin && (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              className="h-7 gap-1.5 whitespace-nowrap px-2 text-xs text-muted-foreground hover:text-foreground"
-                              onClick={() => openNoteDialog(order)}
+                            <div
+                              className="relative overflow-hidden rounded-lg border border-[#e6cf7a] bg-[#fefce8] shadow-[0_4px_12px_-4px_rgba(113,63,18,0.18)] lg:hidden"
+                              style={{
+                                backgroundImage:
+                                  'repeating-linear-gradient(to bottom, transparent, transparent 23px, rgba(180, 140, 40, 0.11) 23px, rgba(180, 140, 40, 0.11) 24px)',
+                              }}
                             >
-                              <Pencil className="size-3" />
-                              <span>{order.warehouseNote ? t.adminNote.edit : t.adminNote.add}</span>
-                            </Button>
+                              <div className="flex items-center justify-between gap-2 border-b border-[#e6cf7a]/80 bg-[#fef08a]/55 px-3 py-1.5">
+                                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#713f12]">
+                                  {t.warehouseNoteTitle}
+                                </span>
+                                {isAdmin && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openNoteDialog(order)}
+                                    className="text-[#713f12]/70 transition-colors hover:text-[#422006]"
+                                    aria-label={t.adminNote.edit}
+                                  >
+                                    <Pencil className="size-3" />
+                                  </button>
+                                )}
+                              </div>
+                              <p className="whitespace-pre-wrap px-3 py-2.5 text-[13px] leading-6 text-[#422006]">
+                                {order.warehouseNote}
+                              </p>
+                            </div>
                           )}
+
+                          {/* Katman 3: Alt Aksiyon Satırı */}
+                          <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3">
+                            {order.hasLabel ? (
+                              <div className="flex items-center gap-1.5">
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  asChild
+                                  className="h-8 gap-1.5 whitespace-nowrap text-xs"
+                                >
+                                  <a
+                                    href={`/api/depo/label/${encodeURIComponent(order.ozonOrderId)}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                  >
+                                    <span>{t.openLabel}</span>
+                                    <ArrowUpRight className="size-3.5 text-muted-foreground" />
+                                  </a>
+                                </Button>
+                                <Button
+                                  variant="outline"
+                                  size="icon"
+                                  asChild
+                                  className="size-8 shrink-0"
+                                  title={t.downloadLabel}
+                                  aria-label={t.downloadLabel}
+                                >
+                                  <a
+                                    href={`/api/depo/label/${encodeURIComponent(order.ozonOrderId)}?download=1`}
+                                  >
+                                    <Download className="size-3.5" />
+                                  </a>
+                                </Button>
+                              </div>
+                            ) : (
+                              <span className="text-xs text-muted-foreground">{t.noLabel}</span>
+                            )}
+
+                            {isAdmin && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-8 gap-1.5 whitespace-nowrap px-2.5 text-xs text-muted-foreground hover:text-foreground"
+                                onClick={() => openNoteDialog(order)}
+                              >
+                                <Pencil className="size-3" />
+                                <span>{order.warehouseNote ? t.adminNote.edit : t.adminNote.add}</span>
+                              </Button>
+                            )}
+                          </div>
                         </div>
                       </div>
                     );
                   })}
                 </div>
+              </div>
+
+              {/* Sağ Sütun (Masaüstü): Kartın Sağında Yatay Not Kağıdı */}
+              {notedOrders.length > 0 && (
+                <div className="hidden flex-col gap-3 pt-1 lg:flex">
+                  {notedOrders.map(({ order, idx }) => (
+                    <div
+                      key={`sticky-${order.ozonOrderId}-${order.lsBarcode}`}
+                      className="relative overflow-hidden rounded-lg border border-[#e6cf7a] bg-[#fefce8] shadow-[0_8px_20px_-8px_rgba(113,63,18,0.24),0_1px_3px_rgba(0,0,0,0.06)] transition-transform duration-150 lg:rotate-[0.4deg] lg:hover:rotate-0"
+                      style={{
+                        backgroundImage:
+                          'repeating-linear-gradient(to bottom, transparent, transparent 23px, rgba(180, 140, 40, 0.11) 23px, rgba(180, 140, 40, 0.11) 24px)',
+                      }}
+                    >
+                      {/* Yapışkan üst bant */}
+                      <div className="flex items-center justify-between gap-2 border-b border-[#e6cf7a]/80 bg-[#fef08a]/60 px-3.5 py-2">
+                        <div className="flex min-w-0 items-center gap-2">
+                          {group.isMultiOrder && (
+                            <span className="inline-flex size-5 shrink-0 items-center justify-center rounded bg-[#132a52] text-[11px] font-semibold text-white tabular-nums">
+                              {idx + 1}
+                            </span>
+                          )}
+                          <span className="truncate text-[11px] font-semibold uppercase tracking-wider text-[#713f12]">
+                            {t.warehouseNoteTitle}
+                          </span>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <span className="font-mono text-[11px] font-medium text-[#713f12]/80">
+                            {order.ozonOrderId}
+                          </span>
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => openNoteDialog(order)}
+                              className="rounded p-0.5 text-[#713f12]/70 transition-colors hover:bg-[#eab308]/20 hover:text-[#422006]"
+                              title={t.adminNote.edit}
+                              aria-label={t.adminNote.edit}
+                            >
+                              <Pencil className="size-3" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Çizgili not kağıdı metni */}
+                      <div className="relative px-3.5 py-3">
+                        <p className="whitespace-pre-wrap text-[13px] leading-6 font-normal text-[#422006]">
+                          {order.warehouseNote}
+                        </p>
+                        {/* Sağ alt hafif kâğıt kıvrımı */}
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute right-0 bottom-0 size-4 bg-gradient-to-tl from-[#e6cf7a]/60 via-[#fef08a]/70 to-transparent"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
               </div>
               );
             })}
@@ -1331,7 +1413,7 @@ export function WarehouseTracker({
                       className={cn(
                         'flex w-full items-start gap-2.5 rounded-lg border border-border bg-card p-2.5 text-left shadow-2xs transition-colors hover:border-foreground/30',
                         isOnScreen && 'border-foreground ring-1 ring-foreground/15',
-                        group.isMultiOrder && 'border-l-[3px] border-l-foreground'
+                        group.isMultiOrder && 'border-l-[3px] border-l-[#132a52]'
                       )}
                     >
                       {thumb ? (
@@ -1361,9 +1443,9 @@ export function WarehouseTracker({
 
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
                           {group.isMultiOrder && (
-                            <Badge variant="default" className="h-4 px-1.5 text-[10px] font-medium">
+                            <span className="inline-flex h-4 items-center rounded bg-[#132a52] px-1.5 text-[10px] font-semibold text-white">
                               {t.ordersCount(group.orderCount)}
-                            </Badge>
+                            </span>
                           )}
                           {group.hasCancelled && (
                             <Badge variant="destructive" className="h-4 px-1.5 text-[10px]">

@@ -25,9 +25,11 @@ export const metadata: Metadata = {
   description: "EFA Europe",
   icons: {
     icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
       { url: "/icon.png" },
       { url: "/favicon.ico" },
     ],
+    apple: "/apple-icon.png",
   },
 };
 
