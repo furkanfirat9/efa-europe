@@ -197,7 +197,10 @@ export const OrderDetailDrawer: React.FC<OrderDetailDrawerProps> = ({
                   (order.profitSource === 'ozon' ? (
                     <Badge variant="secondary">Ozon kesintileriyle</Badge>
                   ) : (
-                    <Badge variant="outline">Tahmini</Badge>
+                    <div className="flex items-center gap-1.5">
+                      {profit.weightG === null && <Badge variant="destructive">Ağırlık eksik</Badge>}
+                      <Badge variant="outline">Tahmini</Badge>
+                    </div>
                   ))
                 }
               >
@@ -267,7 +270,15 @@ export const OrderDetailDrawer: React.FC<OrderDetailDrawerProps> = ({
                       </span>
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      TCMB kuru ({formatDate(profit.rateDate)}): 1 $ = {rate4(profit.usdTry)} ₺, 1 € = {rate4(profit.eurUsd)} $.
+                      Alış kuru ({formatDate(profit.buyRateDate ?? profit.rateDate)}): 1 $ ={' '}
+                      {rate4(profit.buyUsdTry ?? profit.usdTry)} ₺, 1 € = {rate4(profit.eurUsd)} $.
+                      {profit.payoutUsdTry && (
+                        <>
+                          {' '}
+                          Ödeme kuru ({formatDate(profit.payoutRateDate ?? profit.rateDate)}): 1 $ ={' '}
+                          {rate4(profit.payoutUsdTry)} ₺.
+                        </>
+                      )}
                       {profit.weightG === null && ' Ağırlık bilinmediği için kargo ve depo ücreti hesaba katılmadı.'}
                     </p>
                   </>

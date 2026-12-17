@@ -249,6 +249,7 @@ export function ProfitDetail({ profit }: { profit: ProfitData }) {
     <DetailGrid
       footer={
         <>
+          <PageLink href="/kar-ve-odeme">Kâr ve Ödeme</PageLink>
           <PageLink href="/siparisler">Siparişler</PageLink>
           <PageLink href="/muhasebe">Muhasebe</PageLink>
         </>
@@ -275,8 +276,9 @@ export function ProfitDetail({ profit }: { profit: ProfitData }) {
           {usd(month.profitUsd, 2)} <Change now={month.profitUsd} before={month.prevProfitUsd} className="ml-1 text-xs" />
         </StatRow>
         <p className="text-xs text-muted-foreground tabular-nums">
-          {usd(month.knownUsd, 2)} kesin
-          {month.estimatedCount > 0 && ` · ${usd(month.estimatedUsd, 2)} tahmini (${month.estimatedCount} alış bekliyor)`}
+          {usd(month.knownUsd, 2)} ({formatTL(month.knownTry, false)}) kesin
+          {month.estimatedCount > 0 &&
+            ` · ${usd(month.estimatedUsd, 2)} (${formatTL(month.estimatedTry, false)}) tahmini (${month.estimatedCount} alış bekliyor)`}
           {month.unknownCount > 0 && ` · ${month.unknownCount} sipariş hesaplanamadı`}
         </p>
       </Column>

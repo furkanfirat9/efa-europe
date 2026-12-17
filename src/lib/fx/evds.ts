@@ -85,6 +85,19 @@ async function nbpEurPlnOnOrBefore(date: Date): Promise<Point | null> {
 }
 
 /**
+ * TCMB USD döviz alış ve satışının ortalaması, verilen günde geçerli olan. Ozon ödemesini TL'ye çeviren aracı
+ * kurum bu kuru kullanıyor: 25.11.2026 ödemesi 2 753,72 $ × 50,4482 (20.11 ilanı) = 138 920 TL, dekonttan 7 kuruş farkla.
+ */
+export async function getUsdTryMid(date: Date): Promise<FxResult | null> {
+  const [buy, sell] = await Promise.all([
+    evdsValueOnOrBefore('TP.DK.USD.A', date),
+    evdsValueOnOrBefore('TP.DK.USD.S', date),
+  ]);
+  if (!buy || !sell || buy.date.getTime() !== sell.date.getTime()) return null;
+  return { rate: (buy.value + sell.value) / 2, rateDate: buy.date, source: 'TCMB döviz alış-satış ortalaması' };
+}
+
+/**
  * Belge tarihinde geçerli TL kuru. Desteklenmeyen para biriminde ya da kur
  * bulunamazsa null döner; çağıran taraf belgeyi kursuz kaydedip uyarı gösterir.
  */

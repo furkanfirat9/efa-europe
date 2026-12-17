@@ -345,11 +345,13 @@ export async function PATCH(request: NextRequest) {
     const where = { postingNumber: String(postingNumber).trim() };
     let updated = await prisma.ozonOrder.update({ where, data: updateData });
 
-    // Alış (₺ ya da €/zł) değiştiyse kâr yeniden hesaplanır; ikisi de boşaldıysa kâr silinir.
+    // Alış (₺, €/zł veya alış tarihi) değiştiyse kâr yeniden hesaplanır; alış tutarları boşaldıysa kâr silinir.
     const costChanged =
       (buyPrice !== undefined && numBuyPrice !== existing.buyPrice) ||
       (sourcePrice !== undefined &&
-        (updated.sourcePrice !== existing.sourcePrice || updated.sourceCurrency !== existing.sourceCurrency));
+        (updated.sourcePrice !== existing.sourcePrice || updated.sourceCurrency !== existing.sourceCurrency)) ||
+      (resolvedPurchaseDate !== undefined &&
+        (updated.purchaseDate?.getTime() ?? null) !== (existing.purchaseDate?.getTime() ?? null));
     if (costChanged) {
       if (Number(updated.buyPrice) > 0 || Number(updated.sourcePrice) > 0) {
         // Ozon kesintisi tahakkuk ettiyse gerçek tutarlar, etmediyse tarife tahmini yazılır.

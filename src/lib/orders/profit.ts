@@ -2,20 +2,22 @@ import type { ArbitrageOrder, OzonOrder, Prisma, ProductSource } from '@prisma/c
 import { prisma } from '@/lib/db/prisma';
 import { calculateFulfillmentCosts, calculateShippingCosts } from '@/lib/calculator/profitCalculator';
 import { getCbrRates, type CbrRates } from '@/lib/fx/cbr';
-import { getTryRate } from '@/lib/fx/evds';
+import { getTryRate, getUsdTryMid } from '@/lib/fx/evds';
 import { getOzonHeaders, ozonFetch } from '@/lib/ozon/gate';
-import { OZON_GLOBAL_FEES, PRICING, shippingWeight, type WeightSource } from '@/lib/pricing/rules';
+import { isEstimatedParcel } from '@/lib/fulfillment/parcel';
+import { OZON_GLOBAL_FEES, PRICING, ruVatRateAt, ruVatScheduleFor, shippingWeight, type WeightSource } from '@/lib/pricing/rules';
 
 /**
  * Sipariş kârı (Avrupa mağazası, store1).
  *
- *   net kâr $ = satış $ − Ozon kesintileri $ − LS depo ücreti $ − alış $
- *   net kâr ₺ = net kâr $ × (USD/TRY)
+ *   ödeme $   = satış $ − Ozon kesintileri $
+ *   net kâr $ = ödeme $ − LS depo ücreti $ − alış $
+ *   net kâr ₺ = ödeme ₺ (ödeme günü / güncel TCMB orta kuru) − alış ₺ (karttan çekilen gerçek ₺) − LS depo ₺
  *
- * Alış $: sitede ödenen döviz tutarı girildiyse (Alış €/zł, `sourcePrice`) o tutar sipariş günündeki TCMB
- * kurlarıyla dolara çevrilir ve kâr hesaplama / fiyat önerisindeki gibi banka kur farkı (PRICING.bankFxPct)
- * eklenir. Döviz tutarı yoksa karttan çekilen ₺ (`buyPrice`) USD/TRY ile çevrilir. Muhasebe alışı ₺ olarak
- * `buyPriceTry`'dan okur; o alan yalnız ₺ alıştan yazılır.
+ * Alış: karttan çekilen gerçek ₺ (`buyPrice`) girildiyse her zaman önceliklidir; alış günü (`purchaseDate`,
+ * yoksa sipariş günü) TCMB kuruyla dolara çevrilir. Henüz yalnız sitedeki döviz tutarı (`sourcePrice`, €/zł)
+ * girildiyse o tutar alış günü TCMB kuru ve banka kur farkı (`PRICING.bankFxPct`) ile çevrilir. Muhasebe
+ * alışı ₺ olarak `buyPriceTry`'dan okur; o alan yalnız karttan çekilen ₺ alıştan yazılır.
  *
  * Ozon kesintileri:
  *  - Tahakkuk ettiyse (teslimattan sonra, `/v1/finance/accrual/postings`) Ozon'un gerçek tutarları.
@@ -27,8 +29,8 @@ import { OZON_GLOBAL_FEES, PRICING, shippingWeight, type WeightSource } from '@/
  * bulunur. Bulunamazsa fiyat önerisindeki oran (PRICING.acquiringPct, %1,5) varsayılır; gerçekte ödeme yöntemine
  * göre değişiyor: СБП %0,49 (42703766-0246), Ozon Bank %1,90 (18047692-0554), müşterinin ödediği tutardan.
  * LS depo ücreti (kabul + sevk + paket) LS'nin aylık faturasıyla gelir, Ozon'da görünmez; hep tahmindir.
- * TL ↔ $ çevrimi sipariş günündeki TCMB döviz alış kurlarıyla yapılır. Eskiden sabit 48,35 ₺/$
- * ile yalnızca alış ve %5 komisyon düşülüyordu; kargo ve depo atlandığı için kâr olduğundan yüksek çıkıyordu.
+ * Ozon ödemesinin ₺ karşılığı aracı kuruluşun kullandığı TCMB USD alış-satış ortalamasıyla (ödeme günü geçtiyse
+ * o günün, gelmediyse bugünün kuru) hesaplanır.
  */
 
 /** Gönderi tahakkuk tipleri (`/v1/finance/accrual/postings`) */
@@ -66,13 +68,26 @@ export interface OrderProfitBreakdown {
   weightSource: WeightSource | 'ls-order' | null;
   usdTry: number;
   eurUsd: number;
-  /** Kurların ait olduğu gün (YYYY-MM-DD) */
+  /** Sipariş kurlarının ait olduğu gün (YYYY-MM-DD) */
   rateDate: string;
+  /** Alış çevriminde kullanılan USD/TRY kuru ve günü (alış farklı günde yapıldıysa rateDate'ten ayrılır) */
+  buyUsdTry?: number;
+  buyRateDate?: string;
+  /** Ozon ödemesinin ₺ çevriminde kullanılan TCMB orta kuru ve günü */
+  payoutUsdTry?: number;
+  payoutRateDate?: string;
   /** Tahakkuktan: Ozon'un bu sipariş için kullandığı ₽/$ */
   ozonRubPerUsd: number | null;
+  /** Satışın tahakkuk (teslim) günü, YYYY-MM-DD; Ozon ödeme gününü bundan belirler. Tahminde null. */
+  saleAccrualDate?: string | null;
 }
 
-type Accrual = { type_id: number; accrued: { amount: string }; seller_price?: { amount: string } | null };
+export type Accrual = {
+  type_id: number;
+  accrued: { amount: string };
+  accrual_date?: string;
+  seller_price?: { amount: string } | null;
+};
 
 interface OrderProduct {
   sku?: number | string;
@@ -90,8 +105,86 @@ interface FinancialProduct {
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+const pad2 = (n: number) => String(n).padStart(2, '0');
 
-async function fetchAccruals(postingNumbers: string[]): Promise<Map<string, Accrual[]>> {
+/** Moskova/Türkiye saatine (UTC+3) göre bugün, YYYY-MM-DD */
+export const todayMsk = () => new Date(Date.now() + 3 * 3600 * 1000).toISOString().slice(0, 10);
+
+/** Teslim (tahakkuk) günü → Ozon ödeme günü: 1–15 → aynı ayın 25'i, 16–son → sonraki ayın 15'i. */
+export function payDateOf(day: string): string {
+  const [y, m, d] = day.slice(0, 10).split('-').map(Number);
+  if (d <= 15) return `${y}-${pad2(m)}-25`;
+  return new Date(Date.UTC(y, m, 15)).toISOString().slice(0, 10);
+}
+
+/** Siparişin TL ödemesi için kullanılacak kur günü: ödeme günü geçtiyse o gün, gelmediyse ya da teslim edilmediyse bugün. */
+export function payoutRateDayFor(saleAccrualDate: string | null | undefined, today = todayMsk()): string {
+  const payDate = saleAccrualDate ? payDateOf(saleAccrualDate) : null;
+  return payDate && payDate <= today ? payDate : today;
+}
+
+/** Gün (YYYY-MM-DD) → TCMB USD döviz alış-satış ortalaması (çağrı içi bellekli). */
+export function createUsdTryMidLookup() {
+  const memo = new Map<string, Promise<{ rate: number; rateDate: string } | null>>();
+  return (day: string) => {
+    if (!memo.has(day)) {
+      memo.set(
+        day,
+        getUsdTryMid(new Date(`${day}T12:00:00Z`))
+          .then((fx) => (fx ? { rate: fx.rate, rateDate: fx.rateDate.toISOString().slice(0, 10) } : null))
+          .catch(() => null)
+      );
+    }
+    return memo.get(day)!;
+  };
+}
+
+export interface OrderTryBreakdown {
+  payDate: string | null;
+  payoutUsd: number;
+  payoutTry: number | null;
+  buyTry: number | null;
+  depotTry: number | null;
+  netProfitTry: number | null;
+}
+
+/**
+ * Siparişin TL ödeme ve net kâr hesabı (Kâr ve Ödeme, Dashboard ve Siparişler ortak kullanır):
+ *   ödeme $   = satış − komisyon − platform ve aracılık − lojistik − diğer Ozon kalemleri − aracı banka
+ *   ödeme ₺   = ödeme $ × TCMB döviz alış-satış ortalaması (ödeme günü geçtiyse o gün, gelmediyse bugün)
+ *   LS payı ₺ = LS depo ücreti $ × aynı kur
+ *   alış ₺    = karttan çekilen gerçek ₺ (`cardBuyPrice`); girilmediyse €/zł alışın ₺ karşılığı (`b.buyTry`)
+ *   net kâr ₺ = ödeme ₺ − alış ₺ − LS payı ₺
+ */
+export function computeOrderTryBreakdown(
+  b: Pick<
+    OrderProfitBreakdown,
+    'saleUsd' | 'commissionUsd' | 'ozonServicesUsd' | 'shippingUsd' | 'otherOzonUsd' | 'acquiringUsd' | 'depotUsd' | 'buyTry'
+  >,
+  {
+    cardBuyPrice,
+    saleAccrualDate,
+    payoutUsdTry,
+  }: {
+    cardBuyPrice?: number | null;
+    saleAccrualDate?: string | null;
+    payoutUsdTry: number | null;
+  }
+): OrderTryBreakdown {
+  const payoutUsd = round2(
+    b.saleUsd - b.commissionUsd - b.ozonServicesUsd - b.shippingUsd - b.otherOzonUsd - b.acquiringUsd
+  );
+  const payDate = saleAccrualDate ? payDateOf(saleAccrualDate) : null;
+  const buyTry =
+    Number(cardBuyPrice) > 0 ? round2(Number(cardBuyPrice)) : b.buyTry > 0 ? round2(b.buyTry) : null;
+  const payoutTry = payoutUsdTry ? round2(payoutUsd * payoutUsdTry) : null;
+  const depotTry = payoutUsdTry ? round2(b.depotUsd * payoutUsdTry) : null;
+  const netProfitTry =
+    payoutTry !== null && buyTry !== null && depotTry !== null ? round2(payoutTry - buyTry - depotTry) : null;
+  return { payDate, payoutUsd, payoutTry, buyTry, depotTry, netProfitTry };
+}
+
+export async function fetchAccruals(postingNumbers: string[]): Promise<Map<string, Accrual[]>> {
   const out = new Map<string, Accrual[]>();
   const headers = getOzonHeaders('store1');
   for (let i = 0; i < postingNumbers.length; i += 200) {
@@ -213,22 +306,29 @@ function orderWeight(
     }
     return total > 0 ? { grams: total, source } : null;
   };
-  return sum(false) ?? (lsOrder?.weightGr ? { grams: lsOrder.weightGr, source: 'ls-order' } : null) ?? sum(true);
+  const measuredLsWeight =
+    lsOrder?.weightGr && !isEstimatedParcel(lsOrder)
+      ? { grams: lsOrder.weightGr, source: 'ls-order' as const }
+      : null;
+  return sum(false) ?? measuredLsWeight ?? sum(true);
 }
 
-/** Alış maliyeti: döviz tutarı girildiyse ondan (kur farkıyla), yoksa karttan çekilen ₺'den. */
-function purchaseCost(order: OzonOrder, rates: OrderRates) {
+/** Alış maliyeti: karttan çekilen gerçek ₺ girildiyse her zaman önceliklidir; yoksa €/zł alıştan (kur farkıyla) hesaplanır. */
+function purchaseCost(order: OzonOrder, buyRates: OrderRates) {
+  const buyTry = Number(order.buyPrice) || 0;
+  if (buyTry > 0) {
+    return { usd: buyTry / buyRates.usdTry, try: buyTry, original: null };
+  }
   const amount = Number(order.sourcePrice) || 0;
   const currency = order.sourceCurrency === 'PLN' ? 'PLN' : order.sourceCurrency === 'EUR' ? 'EUR' : null;
   if (amount > 0 && currency) {
-    const toUsd = currency === 'EUR' ? rates.eurUsd : rates.plnUsd;
-    if (!toUsd) throw new Error(`${rates.rateDate} için zł kuru bulunamadı.`);
+    const toUsd = currency === 'EUR' ? buyRates.eurUsd : buyRates.plnUsd;
+    if (!toUsd) throw new Error(`${buyRates.rateDate} için zł kuru bulunamadı.`);
     const fxPct = PRICING.bankFxPct[currency];
     const usd = amount * toUsd * (1 + fxPct);
-    return { usd, try: usd * rates.usdTry, original: { amount, currency, fxPct } as const };
+    return { usd, try: usd * buyRates.usdTry, original: { amount, currency, fxPct } as const };
   }
-  const buyTry = Number(order.buyPrice) || 0;
-  return { usd: buyTry / rates.usdTry, try: buyTry, original: null };
+  return { usd: 0, try: 0, original: null };
 }
 
 function computeProfit(
@@ -236,86 +336,112 @@ function computeProfit(
   accruals: Accrual[] | undefined,
   weight: ReturnType<typeof orderWeight>,
   rates: OrderRates,
-  acquiringRub: number | null
-): { breakdown: OrderProfitBreakdown; source: ProfitSource } {
-  const saleUsd = Number(order.totalPrice) || 0;
-  const buy = purchaseCost(order, rates);
-  const weightG = weight?.grams ?? null;
-  const depotUsd = weightG ? calculateFulfillmentCosts(weightG).totalFulfillment * rates.eurUsd : 0;
+  buyRates: OrderRates,
+  acquiringRub: number | null,
+  payoutMidFor: (saleAccrualDate: string | null) => Promise<{ rate: number; rateDate: string } | null>
+): Promise<{ breakdown: OrderProfitBreakdown; source: ProfitSource }> {
+  return (async () => {
+    const saleUsd = Number(order.totalPrice) || 0;
+    const buy = purchaseCost(order, buyRates);
+    const weightG = weight?.grams ?? null;
+    const depotUsd = weightG ? calculateFulfillmentCosts(weightG).totalFulfillment * rates.eurUsd : 0;
 
-  let commissionUsd: number;
-  let ozonServicesUsd: number;
-  let shippingUsd: number;
-  let otherOzonUsd = 0;
-  let ozonRubPerUsd: number | null = null;
-  let source: ProfitSource = 'estimate';
+    let commissionUsd: number;
+    let ozonServicesUsd: number;
+    let shippingUsd: number;
+    let otherOzonUsd = 0;
+    let ozonRubPerUsd: number | null = null;
+    let source: ProfitSource = 'estimate';
 
-  const list = accruals ?? [];
-  const has = (id: number) => list.some((a) => a.type_id === id);
-  const sellerRub = list
-    .filter((a) => a.type_id === ACCRUAL.sale)
-    .reduce((s, a) => s + Number(a.seller_price?.amount || 0), 0);
+    const list = accruals ?? [];
+    const has = (id: number) => list.some((a) => a.type_id === id);
+    const sellerRub = list
+      .filter((a) => a.type_id === ACCRUAL.sale)
+      .reduce((s, a) => s + Number(a.seller_price?.amount || 0), 0);
 
-  if (has(ACCRUAL.sale) && has(ACCRUAL.delivery) && sellerRub > 0 && saleUsd > 0) {
-    source = 'ozon';
-    ozonRubPerUsd = sellerRub / saleUsd;
-    const costUsd = (ids: number[] | null) =>
-      list
-        .filter((a) => (ids ? ids.includes(a.type_id) : !Object.values(ACCRUAL).includes(a.type_id as never)))
-        .reduce((s, a) => s - Number(a.accrued.amount), 0) / ozonRubPerUsd!;
-    commissionUsd = costUsd([ACCRUAL.sale]);
-    shippingUsd = costUsd([ACCRUAL.delivery]);
-    ozonServicesUsd = costUsd([ACCRUAL.platform, ACCRUAL.intermediary]);
-    otherOzonUsd = costUsd(null);
-  } else {
-    const fin = ((order.financialDataJson as { products?: FinancialProduct[] } | null)?.products ?? []);
-    const commissionFromOzon = fin.reduce(
-      (s, p) => s + (Number(p.price) || 0) * (p.quantity || 1) * (Number(p.commission_percent) || 0) / 100,
-      0
-    );
-    commissionUsd = commissionFromOzon > 0 ? commissionFromOzon : saleUsd * OZON_GLOBAL_FEES.defaultCommissionPct;
+    if (has(ACCRUAL.sale) && has(ACCRUAL.delivery) && sellerRub > 0 && saleUsd > 0) {
+      source = 'ozon';
+      ozonRubPerUsd = sellerRub / saleUsd;
+      const costUsd = (ids: number[] | null) =>
+        list
+          .filter((a) => (ids ? ids.includes(a.type_id) : !Object.values(ACCRUAL).includes(a.type_id as never)))
+          .reduce((s, a) => s - Number(a.accrued.amount), 0) / ozonRubPerUsd!;
+      commissionUsd = costUsd([ACCRUAL.sale]);
+      shippingUsd = costUsd([ACCRUAL.delivery]);
+      ozonServicesUsd = costUsd([ACCRUAL.platform, ACCRUAL.intermediary]);
+      otherOzonUsd = costUsd(null);
+    } else {
+      const fin = (order.financialDataJson as { products?: FinancialProduct[] } | null)?.products ?? [];
+      const commissionFromOzon = fin.reduce(
+        (s, p) => s + ((Number(p.price) || 0) * (p.quantity || 1) * (Number(p.commission_percent) || 0)) / 100,
+        0
+      );
+      commissionUsd = commissionFromOzon > 0 ? commissionFromOzon : saleUsd * OZON_GLOBAL_FEES.defaultCommissionPct;
 
-    // Ozon'un çevrimi: kargo € × CBR EUR → ₽, ₽ → $ satıcı kuruyla (CBR USD × 1,005).
-    ozonRubPerUsd = rates.cbr ? rates.cbr.USD * OZON_GLOBAL_FEES.saleRateFactor : null;
-    const platformUsd = saleUsd * OZON_GLOBAL_FEES.platformPct;
-    ozonServicesUsd =
-      (ozonRubPerUsd ? Math.min(platformUsd, OZON_GLOBAL_FEES.platformCapRub / ozonRubPerUsd) : platformUsd) +
-      saleUsd * OZON_GLOBAL_FEES.intermediaryPct;
+      // Ozon'un çevrimi: kargo € × CBR EUR → ₽, ₽ → $ satıcı kuruyla (CBR USD × 1,005).
+      ozonRubPerUsd = rates.cbr ? rates.cbr.USD * OZON_GLOBAL_FEES.saleRateFactor : null;
+      const platformUsd = saleUsd * OZON_GLOBAL_FEES.platformPct;
+      ozonServicesUsd =
+        (ozonRubPerUsd ? Math.min(platformUsd, OZON_GLOBAL_FEES.platformCapRub / ozonRubPerUsd) : platformUsd) +
+        saleUsd * OZON_GLOBAL_FEES.intermediaryPct;
 
-    const tariffEur = weightG ? calculateShippingCosts(weightG).totalShipping : 0;
-    shippingUsd = rates.cbr && ozonRubPerUsd ? (tariffEur * rates.cbr.EUR) / ozonRubPerUsd : tariffEur * rates.eurUsd;
-  }
+      const tariffEur = weightG ? calculateShippingCosts(weightG).totalShipping : 0;
+      shippingUsd = rates.cbr && ozonRubPerUsd ? (tariffEur * rates.cbr.EUR) / ozonRubPerUsd : tariffEur * rates.eurUsd;
+      otherOzonUsd =
+        saleUsd * ruVatRateAt(saleUsd, ruVatScheduleFor(rates.eurUsd, order.inProcessAt ?? order.createdAt, 'order'));
+    }
 
-  const acquiringUsd =
-    acquiringRub !== null && ozonRubPerUsd ? acquiringRub / ozonRubPerUsd : saleUsd * PRICING.acquiringPct;
+    const acquiringUsd =
+      acquiringRub !== null && ozonRubPerUsd ? acquiringRub / ozonRubPerUsd : saleUsd * PRICING.acquiringPct;
 
-  const netProfitUsd =
-    saleUsd - commissionUsd - ozonServicesUsd - shippingUsd - otherOzonUsd - acquiringUsd - depotUsd - buy.usd;
+    const netProfitUsd =
+      saleUsd - commissionUsd - ozonServicesUsd - shippingUsd - otherOzonUsd - acquiringUsd - depotUsd - buy.usd;
 
-  return {
-    source,
-    breakdown: {
+    const saleAccrualDate =
+      source === 'ozon' ? (list.find((a) => a.type_id === ACCRUAL.sale)?.accrual_date?.slice(0, 10) ?? null) : null;
+    const payoutMid = await payoutMidFor(saleAccrualDate);
+    const effectivePayoutRate = payoutMid?.rate ?? rates.usdTry;
+    const effectivePayoutRateDate = payoutMid?.rateDate ?? rates.rateDate;
+
+    const usdItems = {
       saleUsd: round2(saleUsd),
       commissionUsd: round2(commissionUsd),
       ozonServicesUsd: round2(ozonServicesUsd),
       shippingUsd: round2(shippingUsd),
       otherOzonUsd: round2(otherOzonUsd),
       acquiringUsd: round2(acquiringUsd),
-      acquiringRub: acquiringRub !== null && ozonRubPerUsd ? round2(acquiringRub) : null,
       depotUsd: round2(depotUsd),
       buyTry: round2(buy.try),
-      buyUsd: round2(buy.usd),
-      buyOriginal: buy.original,
-      netProfitUsd: round2(netProfitUsd),
-      netProfitTry: round2(netProfitUsd * rates.usdTry),
-      weightG,
-      weightSource: weight?.source ?? null,
-      usdTry: rates.usdTry,
-      eurUsd: Math.round(rates.eurUsd * 1e4) / 1e4,
-      rateDate: rates.rateDate,
-      ozonRubPerUsd: ozonRubPerUsd ? Math.round(ozonRubPerUsd * 1e4) / 1e4 : null,
-    },
-  };
+    };
+    const tryBreakdown = computeOrderTryBreakdown(usdItems, {
+      cardBuyPrice: order.buyPrice,
+      saleAccrualDate,
+      payoutUsdTry: effectivePayoutRate,
+    });
+
+    return {
+      source,
+      breakdown: {
+        ...usdItems,
+        acquiringRub: acquiringRub !== null && ozonRubPerUsd ? round2(acquiringRub) : null,
+        buyUsd: round2(buy.usd),
+        buyOriginal: buy.original,
+        netProfitUsd: round2(netProfitUsd),
+        netProfitTry: tryBreakdown.netProfitTry ?? round2(netProfitUsd * rates.usdTry),
+        weightG,
+        weightSource: weight?.source ?? null,
+        usdTry: rates.usdTry,
+        eurUsd: Math.round(rates.eurUsd * 1e4) / 1e4,
+        rateDate: rates.rateDate,
+        buyUsdTry: buyRates.usdTry,
+        buyRateDate: buyRates.rateDate,
+        payoutUsdTry: Math.round(effectivePayoutRate * 1e4) / 1e4,
+        payoutRateDate: effectivePayoutRateDate,
+        ozonRubPerUsd: ozonRubPerUsd ? Math.round(ozonRubPerUsd * 1e4) / 1e4 : null,
+        saleAccrualDate,
+      },
+    };
+  })();
 }
 
 /**
@@ -378,22 +504,29 @@ export async function recalcOrderProfits(orders: OzonOrder[], { checkOzon }: { c
   const sourceByOffer = new Map(sources.map((s) => [s.offerId, s]));
   const lsByPosting = new Map(lsOrders.map((l) => [l.ozonOrderId, l]));
   const rateMemo = new Map<string, Promise<OrderRates>>();
+  const today = todayMsk();
+  const midOn = createUsdTryMidLookup();
+  const payoutMidFor = (saleAccrualDate: string | null) => midOn(payoutRateDayFor(saleAccrualDate, today));
 
   let updated = 0;
   for (const order of targets) {
     try {
-      const rates = await ratesFor(order.inProcessAt ?? order.createdAt, rateMemo);
+      const orderDate = order.inProcessAt ?? order.createdAt;
+      const buyDate = order.purchaseDate ?? orderDate;
+      const [rates, buyRates] = await Promise.all([ratesFor(orderDate, rateMemo), ratesFor(buyDate, rateMemo)]);
       const weight = orderWeight(
         (order.productsJson as OrderProduct[] | null) ?? [],
         sourceByOffer,
         lsByPosting.get(order.postingNumber)
       );
-      const { breakdown, source } = computeProfit(
+      const { breakdown, source } = await computeProfit(
         order,
         accruals.get(order.postingNumber),
         weight,
         rates,
-        acquiringFor(order)
+        buyRates,
+        acquiringFor(order),
+        payoutMidFor
       );
       await prisma.ozonOrder.update({
         where: { postingNumber: order.postingNumber },
@@ -413,6 +546,36 @@ export async function recalcOrderProfits(orders: OzonOrder[], { checkOzon }: { c
     }
   }
   return updated;
+}
+
+/**
+ * Teslim edilmiş (kârı 'ozon') siparişlerin satış tahakkuk günü. Kâr dökümünde (saleAccrualDate) saklıdır;
+ * bu alan eklenmeden önce yazılmış dökümler için Ozon'a bir kez sorulur ve dökümüne yazılır.
+ */
+export async function saleAccrualDays(
+  orders: { postingNumber: string; profitSource: string | null; profitJson: Prisma.JsonValue }[]
+): Promise<Map<string, string>> {
+  const days = new Map<string, string>();
+  const missing: typeof orders = [];
+  for (const o of orders) {
+    if (o.profitSource !== 'ozon' || !o.profitJson) continue;
+    const day = (o.profitJson as Partial<OrderProfitBreakdown>).saleAccrualDate;
+    if (day) days.set(o.postingNumber, day);
+    else missing.push(o);
+  }
+  if (!missing.length) return days;
+
+  const accruals = await fetchAccruals(missing.map((o) => o.postingNumber));
+  for (const o of missing) {
+    const day = accruals.get(o.postingNumber)?.find((a) => a.type_id === ACCRUAL.sale)?.accrual_date;
+    if (!day) continue;
+    days.set(o.postingNumber, day);
+    await prisma.ozonOrder.update({
+      where: { postingNumber: o.postingNumber },
+      data: { profitJson: { ...(o.profitJson as Prisma.JsonObject), saleAccrualDate: day } },
+    });
+  }
+  return days;
 }
 
 /**

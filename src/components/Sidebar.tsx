@@ -25,6 +25,7 @@ import {
   MonitorSmartphone,
   PanelLeftClose,
   PanelLeftOpen,
+  Wallet,
 } from 'lucide-react';
 import {
   AlertDialog,
@@ -60,6 +61,7 @@ const PRIMARY_NAV: NavItem[] = [
   { name: 'Belgeler', href: '/belgeler', icon: FileStack },
   { name: 'Fatura oluştur', href: '/fatura', icon: FilePlus2 },
   { name: 'Kâr hesaplama', href: '/kar-hesaplama', icon: Calculator },
+  { name: 'Kâr ve Ödeme', href: '/kar-ve-odeme', icon: Wallet },
   { name: 'Siparişler', href: '/siparisler', icon: Package },
   { name: 'Fulfillment', href: '/fulfillment', icon: Truck },
   { name: 'Fiyat endeksi', href: '/fiyat-endeksi', icon: LineChart },

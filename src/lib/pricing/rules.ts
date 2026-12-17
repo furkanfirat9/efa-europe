@@ -86,7 +86,59 @@ export const PRICING = {
   /** Acquiring ödeme yöntemine göre değişiyor: Ozon Bank %1,90, banka kartı %1,16, СБП %0,49. Ozon'un ürün başına
    *  verdiği oran (~%1) bunu yansıtmıyor; 10 siparişin ortalaması %1,54 → kullanıcı %1,5'i seçti (2026-10-10). */
   acquiringPct: 0.015,
+  /**
+   * 1 Ocak 2027 Rusya sınır ötesi %22 ithalat KDV'si (363-ФЗ, Lotmi/Ozon resmi duyurusu, 2026-12-16).
+   * Pazaryeri her iki tutar grubunda da KDV'yi satıcı ödemesinden keser:
+   *  - ≤ 200 €: 22 / 122 ≈ %18,0328 (1 Ocak 2027'den itibaren ödenen siparişlerde; vitrinde 30 Aralık'ta açılır).
+   *  - > 200 €: %5 gümrüğü alıcı öder ama KDV matrahına gümrük de dahil edilir → 0,22 × 1,05 / 1,22 ≈ %18,9344.
+   *    1 Ocak'tan itibaren gümrüğe giren tüm > 200 € gönderilerde kesildiği için vitrinde 16 Aralık'ta açıldı;
+   *    30 Aralık'a kadar paket yoldayken kur oynamasına karşı eşik 190 € güvenlik payıyla uygulanır.
+   */
+  ruVat: {
+    thresholdEur: 200,
+    interimThresholdEur: 190,
+    underRate: 22 / 122,
+    overRate: (0.22 * 1.05) / 1.22,
+    overActiveFrom: '2026-12-16T00:00:00+03:00',
+    underActiveFrom: '2026-12-30T00:00:00+03:00',
+    orderUnderActiveFrom: '2027-01-01T00:00:00+03:00',
+  },
 } as const;
+
+export interface RuVatSchedule {
+  /** Eşik ($); bunun üstünde overRate, altında/eşitse underRate uygulanır */
+  thresholdUsd: number;
+  /** Eşiğin Euro karşılığı (190 € ara dönem ya da 200 €) */
+  thresholdEur: number;
+  underRate: number;
+  overRate: number;
+}
+
+/** Verilen tarihte geçerli Rusya KDV eşiği ve kesinti oranları (`mode: 'order'` sipariş tahakkuk tarihlerini baz alır). */
+export function ruVatScheduleFor(
+  eurUsd: number,
+  asOf: Date = new Date(),
+  mode: 'pricing' | 'order' = 'pricing'
+): RuVatSchedule {
+  const { thresholdEur, interimThresholdEur, underRate, overRate, overActiveFrom, underActiveFrom, orderUnderActiveFrom } =
+    PRICING.ruVat;
+  const t = asOf.getTime();
+  const overOn = t >= Date.parse(overActiveFrom);
+  const underOn = t >= Date.parse(mode === 'order' ? orderUnderActiveFrom : underActiveFrom);
+  const effEur = mode === 'pricing' && overOn && !underOn ? interimThresholdEur : thresholdEur;
+  return {
+    thresholdUsd: effEur * eurUsd,
+    thresholdEur: effEur,
+    underRate: underOn ? underRate : 0,
+    overRate: overOn ? overRate : 0,
+  };
+}
+
+/** Bu satış fiyatında ($) kesilecek Rusya ithalat KDV'si oranı (0, ~0,1803 ya da ~0,1893). */
+export function ruVatRateAt(priceUsd: number, vat: RuVatSchedule | null | undefined): number {
+  if (!vat || priceUsd <= 0) return 0;
+  return priceUsd > vat.thresholdUsd ? vat.overRate : vat.underRate;
+}
 
 /** Ozon'un kestiği kargodan çıkan ağırlık bu sınırı aşmıyorsa depo yanlış tartmış sayılır, kendi ağırlığımız kullanılır
  *  (NA555/00: LS 1,12 kg girdi, kutulu ~10 kg; 2026-10-31, kullanıcı). */
@@ -181,6 +233,9 @@ export interface CostInput {
   platformPct: number;
   /** Platform hizmetinin tavanı (200 ₽, $); kur bilinmiyorsa null = tavansız */
   platformCapUsd: number | null;
+  /** Rusya KDV takvimi için referans zaman (varsayılan: şimdi) ve mod ('order' geçmiş sipariş tahminlerinde) */
+  asOf?: Date;
+  ruVatMode?: 'pricing' | 'order';
 }
 
 export interface CostBase {
@@ -192,10 +247,22 @@ export interface CostBase {
   feePct: number;
   platformPct: number;
   platformCapUsd: number | null;
+  ruVat?: RuVatSchedule | null;
 }
 
 // Tip denetiminden geçmeyen yerel script'ler fxPct vermez: maliyet NaN çıkmasın diye yüksek oran varsayılır
-export function costBase({ purchaseEur, shippingEur, fxPct = PRICING.bankFxPct.EUR, weightG, eurUsd, feePct, platformPct, platformCapUsd }: CostInput): CostBase {
+export function costBase({
+  purchaseEur,
+  shippingEur,
+  fxPct = PRICING.bankFxPct.EUR,
+  weightG,
+  eurUsd,
+  feePct,
+  platformPct,
+  platformCapUsd,
+  asOf,
+  ruVatMode = 'pricing',
+}: CostInput): CostBase {
   const landedUsd = (purchaseEur + shippingEur) * eurUsd * (1 + fxPct);
   const ozonShippingUsd = calculateShippingCosts(weightG).totalShipping * eurUsd;
   const depotUsd = calculateFulfillmentCosts(weightG).totalFulfillment * eurUsd;
@@ -207,13 +274,15 @@ export function costBase({ purchaseEur, shippingEur, fxPct = PRICING.bankFxPct.E
     feePct,
     platformPct,
     platformCapUsd,
+    ruVat: ruVatScheduleFor(eurUsd, asOf, ruVatMode),
   };
 }
 
-/** Bu fiyattan satışta Ozon'un satış fiyatı üzerinden kestiği toplam */
+/** Bu fiyattan satışta Ozon'un satış fiyatı üzerinden kestiği toplam (komisyonlar + Rusya ithalat KDV'si) */
 function salesFees(price: number, c: CostBase) {
   const platform = price * c.platformPct;
-  return price * c.feePct + (c.platformCapUsd == null ? platform : Math.min(platform, c.platformCapUsd));
+  const vat = price * ruVatRateAt(price, c.ruVat);
+  return price * c.feePct + (c.platformCapUsd == null ? platform : Math.min(platform, c.platformCapUsd)) + vat;
 }
 
 export function profitAt(price: number, c: CostBase) {
@@ -221,12 +290,23 @@ export function profitAt(price: number, c: CostBase) {
   return { profit, margin: c.landedUsd > 0 ? profit / c.landedUsd : 0 };
 }
 
-/** Bu net kârı bırakan en düşük tam dolar fiyat. */
-export function priceForProfit(profitUsd: number, c: CostBase) {
+function solvePriceForVatRate(profitUsd: number, c: CostBase, vatRate: number) {
   const need = c.fixedUsd + profitUsd;
-  const uncapped = need / (1 - c.feePct - c.platformPct);
+  const effFee = c.feePct + vatRate;
+  const uncapped = need / (1 - effFee - c.platformPct);
   const capped = c.platformCapUsd != null && uncapped * c.platformPct > c.platformCapUsd;
-  return Math.ceil(capped ? (need + c.platformCapUsd!) / (1 - c.feePct) : uncapped);
+  return Math.ceil(capped ? (need + c.platformCapUsd!) / (1 - effFee) : uncapped);
+}
+
+/** Bu net kârı bırakan en düşük tam dolar fiyat (200 € altı/üstü Rusya KDV geçişi dahil). */
+export function priceForProfit(profitUsd: number, c: CostBase) {
+  if (!c.ruVat || (c.ruVat.underRate === 0 && c.ruVat.overRate === 0)) {
+    return solvePriceForVatRate(profitUsd, c, 0);
+  }
+  const pLow = solvePriceForVatRate(profitUsd, c, c.ruVat.underRate);
+  if (pLow <= c.ruVat.thresholdUsd) return pLow;
+  const pHigh = solvePriceForVatRate(profitUsd, c, c.ruVat.overRate);
+  return Math.max(pHigh, Math.floor(c.ruVat.thresholdUsd) + 1);
 }
 
 export const minProfitUsd = (landedUsd: number) => Math.max(landedUsd * PRICING.minProfitPct, PRICING.minProfitUsd);

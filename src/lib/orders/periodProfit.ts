@@ -3,6 +3,13 @@ import { prisma } from '@/lib/db/prisma';
 import { getCbrRates } from '@/lib/fx/cbr';
 import { getEcbEurPln, getEcbEurUsd } from '@/lib/fx/ecb';
 import { getTryRate } from '@/lib/fx/evds';
+import {
+  computeOrderTryBreakdown,
+  createUsdTryMidLookup,
+  payoutRateDayFor,
+  saleAccrualDays,
+  type OrderProfitBreakdown,
+} from '@/lib/orders/profit';
 import { pickSupply } from '@/lib/pricing/proposals';
 import { OZON_GLOBAL_FEES, PRICING, costBase, platformCapUsdFor, profitAt, shippingWeight } from '@/lib/pricing/rules';
 
@@ -38,8 +45,10 @@ export interface PeriodProfit {
   profitUsd: number;
   profitTry: number;
   knownUsd: number;
+  knownTry: number;
   knownCount: number;
   estimatedUsd: number;
+  estimatedTry: number;
   estimatedCount: number;
   unknownCount: number;
   /** Önceki dönemin aynı uzunluktaki kısmı: dünün bu saatine, geçen haftanın bu anına, geçen ayın bu gününe kadar. */
@@ -79,6 +88,7 @@ function previousStartsMsk(now: Date, starts: ReturnType<typeof periodStartsMsk>
 }
 
 const mskDate = (ms: number) => new Date(ms + MSK_MS).toISOString().slice(0, 10);
+const round2 = (n: number) => Math.round(n * 100) / 100;
 
 interface OrderProduct {
   offer_id?: string;
@@ -125,6 +135,8 @@ function estimateProfit(order: OzonOrder, sources: Map<string, ProductSource>, r
     feePct: OZON_GLOBAL_FEES.defaultCommissionPct + PRICING.acquiringPct + OZON_GLOBAL_FEES.intermediaryPct,
     platformPct: OZON_GLOBAL_FEES.platformPct,
     platformCapUsd: rates.platformCapUsd,
+    asOf: order.inProcessAt ?? order.createdAt,
+    ruVatMode: 'order',
   });
   return profitAt(Number(order.totalPrice) || 0, c).profit;
 }
@@ -150,9 +162,18 @@ async function loadOrderProfitRows(from: Date, now: Date) {
   });
 
   const pending = orders.filter((o) => o.netProfit == null);
+  const withJson = orders.filter((o) => o.profitJson != null);
   let rates: EstimateRates | null = null;
   let sources = new Map<string, ProductSource>();
-  const usdTry = await getTryRate('USD', now);
+  const today = mskDate(now.getTime());
+  const midOn = createUsdTryMidLookup();
+  const [todayMid, fallbackUsdTry, saleDays] = await Promise.all([
+    midOn(today),
+    getTryRate('USD', now).catch(() => null),
+    saleAccrualDays(withJson).catch(() => new Map<string, string>()),
+  ]);
+  const todayRate = todayMid?.rate ?? fallbackUsdTry?.rate ?? null;
+
   if (pending.length) {
     const offerIds = [...new Set(pending.flatMap((o) => ((o.productsJson as OrderProduct[] | null) ?? []).map((p) => p.offer_id)).filter(Boolean))] as string[];
     const [ecb, pln, cbr, rows] = await Promise.all([
@@ -165,13 +186,29 @@ async function loadOrderProfitRows(from: Date, now: Date) {
     sources = new Map(rows.map((s) => [s.offerId, s]));
   }
 
-  const rows: OrderProfitRow[] = orders.map((o) => {
-    const at = (o.inProcessAt ?? o.createdAt).getTime();
-    if (o.netProfit != null) return { at, revenue: o.totalPrice, known: o.netProfit, knownTry: o.netProfitTry ?? null, estimate: null, order: o };
-    const estimate = rates ? estimateProfit(o, sources, rates) : null;
-    return { at, revenue: o.totalPrice, known: null, knownTry: null, estimate, order: o };
-  });
-  return { rows, usdTry };
+  const rows: OrderProfitRow[] = await Promise.all(
+    orders.map(async (o): Promise<OrderProfitRow> => {
+      const at = (o.inProcessAt ?? o.createdAt).getTime();
+      if (o.netProfit != null) {
+        let knownTry = o.netProfitTry ?? null;
+        if (o.profitJson) {
+          const b = o.profitJson as unknown as OrderProfitBreakdown;
+          const saleDay = saleDays.get(o.postingNumber) ?? b.saleAccrualDate ?? null;
+          const fx = await midOn(payoutRateDayFor(saleDay, today));
+          const t = computeOrderTryBreakdown(b, {
+            cardBuyPrice: o.buyPrice,
+            saleAccrualDate: saleDay,
+            payoutUsdTry: fx?.rate ?? todayRate,
+          });
+          if (t.netProfitTry !== null) knownTry = t.netProfitTry;
+        }
+        return { at, revenue: o.totalPrice, known: o.netProfit, knownTry, estimate: null, order: o };
+      }
+      const estimate = rates ? estimateProfit(o, sources, rates) : null;
+      return { at, revenue: o.totalPrice, known: null, knownTry: null, estimate, order: o };
+    })
+  );
+  return { rows, usdTryRate: todayRate };
 }
 
 const profitOf = (r: OrderProfitRow) => r.known ?? r.estimate ?? 0;
@@ -184,7 +221,7 @@ export async function periodProfits(now = new Date()) {
   // Önceki dönemlerle karşılaştırma için geçen ayın başından (ya da geçen pazartesiden) itibaren okunur;
   // şubattan sonraki ayın ilk günlerinde 30 günlük grafik daha geriye uzanabilir
   const from = new Date(Math.min(prevStarts.week.getTime(), prevStarts.month.getTime(), last30Start));
-  const { rows: perOrder, usdTry } = await loadOrderProfitRows(from, now);
+  const { rows: perOrder, usdTryRate } = await loadOrderProfitRows(from, now);
 
   const labels: Record<PeriodKey, string> = { today: 'Bugün', week: 'Bu hafta', month: 'Bu ay' };
   const periods: PeriodProfit[] = (['today', 'week', 'month'] as const).map((key) => {
@@ -196,21 +233,26 @@ export async function periodProfits(now = new Date()) {
     const prevRows = perOrder.filter((r) => r.at >= prevStart && r.at < prevEnd);
     const known = rows.filter((r) => r.known != null);
     const estimated = rows.filter((r) => r.estimate != null);
-    const knownUsd = known.reduce((s, r) => s + r.known!, 0);
-    const estimatedUsd = estimated.reduce((s, r) => s + r.estimate!, 0);
-    // Kesin kârın TL'si siparişin kendi günündeki kurla yazılı; tahmininki bugünün TCMB kuruyla
-    const knownTry = known.reduce((s, r) => s + (r.knownTry ?? r.known! * (usdTry?.rate ?? 0)), 0);
+    const knownUsd = round2(known.reduce((s, r) => s + r.known!, 0));
+    const estimatedUsd = round2(estimated.reduce((s, r) => s + r.estimate!, 0));
+    // Kesin kârın TL'si Kâr ve Ödeme sayfasıyla birebir aynı ortak fonksiyonla (ödeme günü / güncel TCMB orta kuru),
+    // alışı girilmemiş tahminlerin TL'si bugünün TCMB orta kuruyla hesaplanır.
+    const rate = usdTryRate ?? 0;
+    const knownTry = round2(known.reduce((s, r) => s + (r.knownTry ?? round2(r.known! * rate)), 0));
+    const estimatedTry = round2(estimated.reduce((s, r) => s + round2(r.estimate! * rate), 0));
     return {
       key,
       label: labels[key],
       from: starts[key].toISOString(),
       orders: rows.length,
       revenueUsd: rows.reduce((s, r) => s + r.revenue, 0),
-      profitUsd: knownUsd + estimatedUsd,
-      profitTry: knownTry + estimatedUsd * (usdTry?.rate ?? 0),
+      profitUsd: round2(knownUsd + estimatedUsd),
+      profitTry: round2(knownTry + estimatedTry),
       knownUsd,
+      knownTry,
       knownCount: known.length,
       estimatedUsd,
+      estimatedTry,
       estimatedCount: estimated.length,
       unknownCount: rows.length - known.length - estimated.length,
       prevProfitUsd: prevRows.reduce((s, r) => s + profitOf(r), 0),
@@ -244,7 +286,7 @@ export async function periodProfits(now = new Date()) {
     last30,
     monthDays,
     targetUsd: MONTHLY_PROFIT_TARGET_USD,
-    usdTry: usdTry?.rate ?? null,
+    usdTry: usdTryRate,
     asOf: now.toISOString(),
   };
 }
