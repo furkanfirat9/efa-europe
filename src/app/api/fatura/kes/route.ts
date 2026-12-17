@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAdmin } from '@/lib/auth/guard';
 import { IssueError, issueInvoice } from '@/lib/efatura/issue';
 
 /**
@@ -9,6 +10,8 @@ import { IssueError, issueInvoice } from '@/lib/efatura/issue';
  * Aynı sipariş için ikinci fatura kesilmez (bkz. issueInvoice).
  */
 export async function POST(request: NextRequest) {
+  const auth = await requireAdmin(request);
+  if (auth.error) return auth.error;
   try {
     const { postingNumber } = await request.json().catch(() => ({}));
     if (typeof postingNumber !== 'string' || !postingNumber.trim()) {

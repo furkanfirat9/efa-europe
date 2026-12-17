@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAdmin } from '@/lib/auth/guard';
 import { prisma } from '@/lib/db/prisma';
 import { downloadEArchive, efaturaEnv } from '@/lib/efatura/trendyol';
 
 /** Panelden kesilen faturanın PDF'i; her açılışta Trendyol'dan alınır. */
-export async function GET(_request: NextRequest, ctx: RouteContext<'/api/fatura/pdf/[uuid]'>) {
+export async function GET(request: NextRequest, ctx: RouteContext<'/api/fatura/pdf/[uuid]'>) {
+  const auth = await requireAdmin(request);
+  if (auth.error) return auth.error;
   try {
     const { uuid } = await ctx.params;
     const issue = await prisma.eArchiveIssue.findFirst({

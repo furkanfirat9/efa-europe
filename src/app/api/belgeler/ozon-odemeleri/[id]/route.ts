@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { del } from '@vercel/blob';
+import { requireAdmin } from '@/lib/auth/guard';
 import { prisma } from '@/lib/db/prisma';
 import { PAYOUT_STORE } from '@/lib/ozon/payouts';
 import { blobToken, readReceiptForm } from '@/lib/ozon/payoutReceipt';
@@ -14,6 +15,8 @@ const fail = (status: number, message: string) =>
   NextResponse.json({ success: false, error_message: message }, { status });
 
 export async function PUT(request: NextRequest, ctx: RouteContext<'/api/belgeler/ozon-odemeleri/[id]'>) {
+  const auth = await requireAdmin(request);
+  if (auth.error) return auth.error;
   try {
     const { id } = await ctx.params;
     const payout = await prisma.ozonPayout.findFirst({ where: { id, storeId: PAYOUT_STORE } });
@@ -44,7 +47,9 @@ export async function PUT(request: NextRequest, ctx: RouteContext<'/api/belgeler
   }
 }
 
-export async function DELETE(_request: NextRequest, ctx: RouteContext<'/api/belgeler/ozon-odemeleri/[id]'>) {
+export async function DELETE(request: NextRequest, ctx: RouteContext<'/api/belgeler/ozon-odemeleri/[id]'>) {
+  const auth = await requireAdmin(request);
+  if (auth.error) return auth.error;
   try {
     const { id } = await ctx.params;
     const payout = await prisma.ozonPayout.findFirst({ where: { id, storeId: PAYOUT_STORE } });

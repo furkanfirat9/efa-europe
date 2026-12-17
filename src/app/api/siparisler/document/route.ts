@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { after, NextRequest, NextResponse } from 'next/server';
 import { del, get, put } from '@vercel/blob';
+import { requireAdmin } from '@/lib/auth/guard';
 import { prisma } from '@/lib/db/prisma';
 import { DOCUMENT_AI_ENABLED } from '@/lib/documents/extract';
 import { checkSharedInvoice, IngestError, ingestOrderDocument, READABLE_TYPES } from '@/lib/documents/order-ingest';
@@ -88,6 +89,8 @@ async function deleteBlobQuietly(url: string | null) {
 }
 
 export async function POST(request: NextRequest) {
+  const auth = await requireAdmin(request);
+  if (auth.error) return auth.error;
   try {
     const form = await request.formData();
     const postingNumber = String(form.get('postingNumber') || '').trim();
@@ -170,6 +173,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
+  const auth = await requireAdmin(request);
+  if (auth.error) return auth.error;
   try {
     const postingNumber = request.nextUrl.searchParams.get('postingNumber')?.trim();
     if (!postingNumber) return new NextResponse('Gönderi numarası eksik.', { status: 400 });
@@ -201,6 +206,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const auth = await requireAdmin(request);
+  if (auth.error) return auth.error;
   try {
     const postingNumber = request.nextUrl.searchParams.get('postingNumber')?.trim();
     if (!postingNumber) return fail(400, 'Gönderi numarası eksik.');

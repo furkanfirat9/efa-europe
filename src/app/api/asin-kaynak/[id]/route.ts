@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
+import { requireAdmin } from '@/lib/auth/guard';
 import { prisma } from '@/lib/db/prisma';
 
 /**
@@ -34,6 +35,8 @@ const CLEARED_AMAZON = {
 };
 
 export async function PATCH(request: NextRequest, ctx: RouteContext<'/api/asin-kaynak/[id]'>) {
+  const auth = await requireAdmin(request);
+  if (auth.error) return auth.error;
   try {
     const { id } = await ctx.params;
     const body = await request.json().catch(() => ({}));

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { verifyCronAuth } from '@/lib/auth/guard';
 import { fetchPriceItems, recordPriceIndex } from '@/lib/pricing/indexHistory';
 
 export const dynamic = 'force-dynamic';
@@ -11,13 +12,8 @@ export const maxDuration = 60;
  * Vercel cron isteğine `Authorization: Bearer <CRON_SECRET>` başlığını kendisi ekler.
  */
 export async function GET(request: NextRequest) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) {
-    return NextResponse.json({ success: false, error: 'CRON_SECRET tanımlı değil.' }, { status: 500 });
-  }
-  if (request.headers.get('authorization') !== `Bearer ${secret}`) {
-    return NextResponse.json({ success: false, error: 'Yetkisiz.' }, { status: 401 });
-  }
+  const denied = verifyCronAuth(request);
+  if (denied) return denied;
 
   try {
     const items = await fetchPriceItems('store1');

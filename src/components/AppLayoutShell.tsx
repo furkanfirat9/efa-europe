@@ -1,22 +1,39 @@
 'use client';
 
 import React from 'react';
+import dynamic from 'next/dynamic';
 import { usePathname } from 'next/navigation';
-import Sidebar from '@/components/Sidebar';
+
+// Sidebar yalnızca admin oturumunda ve panel içi sayfalarda dinamik yüklenir;
+// /depo, /login ve 404 ekranlarında ne render edilir ne de istemci JS paketine girer.
+const Sidebar = dynamic(() => import('@/components/Sidebar'), { ssr: false });
 
 /** Koyu konsol dilini kullanan sayfalar; geri kalanı beyaz/açık içerik alanında açılır. */
 const CONSOLE_ROUTES = ['/fiyat-endeksi'];
 
-export default function AppLayoutShell({ children }: { children: React.ReactNode }) {
+export default function AppLayoutShell({
+  children,
+  canSeeSidebar = false,
+}: {
+  children: React.ReactNode;
+  canSeeSidebar?: boolean;
+}) {
   const pathname = usePathname();
+  const lowerPath = (pathname || '').toLowerCase();
 
   // /analitik tam ekran, bağımsız ve sidebarsız açılır
-  if (pathname === '/analitik') {
+  if (lowerPath === '/analitik') {
     return <main className="w-full min-h-screen bg-canvas">{children}</main>;
   }
 
-  // Giriş sayfası panelin dışındadır; menü gösterilmez.
-  if (pathname === '/login') {
+  // Admin oturumu yoksa (oturumsuz, warehouse rolü veya 404) ya da standalone sayfalarda menü gösterilmez.
+  if (
+    !canSeeSidebar ||
+    lowerPath === '/login' ||
+    lowerPath === '/depo' ||
+    lowerPath.startsWith('/depo/') ||
+    lowerPath === '/kapak-sablon/arama'
+  ) {
     return <main className="w-full">{children}</main>;
   }
 

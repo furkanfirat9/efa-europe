@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { get } from '@vercel/blob';
+import { requireAdmin } from '@/lib/auth/guard';
 import { prisma } from '@/lib/db/prisma';
 import { CURRENT_STORE } from '@/lib/documents/service';
 
 /** GET → belgenin dosyasını aç. Blob adresi yalnızca veritabanından okunur. */
-export async function GET(_request: NextRequest, ctx: RouteContext<'/api/belgeler/[id]/file'>) {
+export async function GET(request: NextRequest, ctx: RouteContext<'/api/belgeler/[id]/file'>) {
+  const auth = await requireAdmin(request);
+  if (auth.error) return auth.error;
   try {
     const { id } = await ctx.params;
     const doc = await prisma.accountingDocument.findFirst({

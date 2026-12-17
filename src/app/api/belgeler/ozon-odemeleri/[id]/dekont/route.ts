@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { get } from '@vercel/blob';
+import { requireAdmin } from '@/lib/auth/guard';
 import { prisma } from '@/lib/db/prisma';
 import { PAYOUT_STORE } from '@/lib/ozon/payouts';
 
 /** GET → ödemenin dekontunu aç. Blob adresi yalnızca veritabanından okunur. */
-export async function GET(_request: NextRequest, ctx: RouteContext<'/api/belgeler/ozon-odemeleri/[id]/dekont'>) {
+export async function GET(request: NextRequest, ctx: RouteContext<'/api/belgeler/ozon-odemeleri/[id]/dekont'>) {
+  const auth = await requireAdmin(request);
+  if (auth.error) return auth.error;
   try {
     const { id } = await ctx.params;
     const payout = await prisma.ozonPayout.findFirst({

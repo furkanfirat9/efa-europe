@@ -595,3 +595,30 @@
   scrollbar-width: thin;
   scrollbar-color: rgba(128, 136, 150, 0.4) transparent;
 }
+
+/* /depo: yeni okutulan kartın çevresini tam sarıp 2 sn içinde azalarak biten çerçeve animasyonu */
+@keyframes depo-border-countdown {
+  0% {
+    stroke-dashoffset: 0;
+    opacity: 0.9;
+  }
+  92% {
+    opacity: 0.9;
+  }
+  100% {
+    stroke-dashoffset: 100;
+    opacity: 0;
+  }
+}
+
+.depo-card-border-countdown {
+  animation: depo-border-countdown 2s linear forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .depo-card-border-countdown {
+    animation: none;
+    stroke-dashoffset: 0;
+    opacity: 0.6;
+  }
+}

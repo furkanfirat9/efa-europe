@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { del } from '@vercel/blob';
+import { requireAdmin } from '@/lib/auth/guard';
 import { prisma } from '@/lib/db/prisma';
 import { CURRENT_STORE, isPostingFromInvoice, ORDER_STORE_ID, toSalesDto } from '@/lib/sales-invoices/service';
 
@@ -12,6 +13,8 @@ const fail = (status: number, message: string) =>
   NextResponse.json({ success: false, error_message: message }, { status });
 
 export async function PATCH(request: NextRequest, ctx: RouteContext<'/api/belgeler/satis/[id]'>) {
+  const auth = await requireAdmin(request);
+  if (auth.error) return auth.error;
   try {
     const { id } = await ctx.params;
     const body = await request.json();
@@ -55,7 +58,9 @@ export async function PATCH(request: NextRequest, ctx: RouteContext<'/api/belgel
   }
 }
 
-export async function DELETE(_request: NextRequest, ctx: RouteContext<'/api/belgeler/satis/[id]'>) {
+export async function DELETE(request: NextRequest, ctx: RouteContext<'/api/belgeler/satis/[id]'>) {
+  const auth = await requireAdmin(request);
+  if (auth.error) return auth.error;
   try {
     const { id } = await ctx.params;
     const existing = await prisma.salesInvoice.findFirst({

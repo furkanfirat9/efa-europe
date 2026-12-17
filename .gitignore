@@ -44,3 +44,5 @@ scratch_amazon.html
 
 # Ozon görsel çerçeveleme çıktıları (yüzlerce MB jpg)
 /data/ozon-gorseller/
+/data/efatura/onizleme-yedek/
+/public/efatura-onizleme/

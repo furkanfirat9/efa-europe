@@ -15,6 +15,8 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { CITIES, type CityWeather } from '@/lib/weather/cities';
+import { DEFAULT_LOCALE, LOCALE_META, type Locale } from '@/lib/i18n/locale';
+import { LOGIN_TRANSLATIONS } from '../_lib/translations';
 
 /** MET Norway sembol kodunu ikona çevirir (ör. "lightrainshowers_day"). */
 function weatherIcon(symbol: string): LucideIcon {
@@ -29,11 +31,26 @@ function weatherIcon(symbol: string): LucideIcon {
   return night ? Moon : Sun;
 }
 
-const formatters = new Map(
-  CITIES.map((c) => [c.id, new Intl.DateTimeFormat('tr-TR', { timeZone: c.timeZone, hour: '2-digit', minute: '2-digit' })])
+const formattersByLocale = new Map<Locale, Map<string, Intl.DateTimeFormat>>(
+  (['tr', 'ru', 'pl'] as const).map((loc) => [
+    loc,
+    new Map(
+      CITIES.map((c) => [
+        c.id,
+        new Intl.DateTimeFormat(LOCALE_META[loc].intl, {
+          timeZone: c.timeZone,
+          hour: '2-digit',
+          minute: '2-digit',
+          hourCycle: 'h23',
+        }),
+      ])
+    ),
+  ])
 );
 
-export function WorldClocks() {
+export function WorldClocks({ locale = DEFAULT_LOCALE }: { locale?: Locale }) {
+  const t = LOGIN_TRANSLATIONS[locale];
+  const formatters = formattersByLocale.get(locale)!;
   // Saat yalnızca tarayıcıda hesaplanır; sunucuda üretilen saat ekrandakiyle çakışmasın.
   const [now, setNow] = useState<Date | null>(null);
   const [weather, setWeather] = useState<Record<string, CityWeather>>({});
@@ -59,7 +76,7 @@ export function WorldClocks() {
           const Icon = w ? weatherIcon(w.symbol) : null;
           return (
             <div key={city.id} className="flex flex-col gap-0.5">
-              <span className="text-xs text-primary-foreground/60">{city.name}</span>
+              <span className="text-xs text-primary-foreground/60">{t.cities[city.id] ?? city.name}</span>
               <span className="text-lg font-medium tabular-nums">{now ? formatters.get(city.id)!.format(now) : '--:--'}</span>
               <span className="flex h-4 items-center gap-1 text-xs text-primary-foreground/70">
                 {w && Icon && (
@@ -79,7 +96,7 @@ export function WorldClocks() {
         rel="noreferrer"
         className="text-[11px] text-primary-foreground/40 hover:text-primary-foreground/70"
       >
-        Weather data: MET Norway
+        {t.weatherSource}
       </a>
     </div>
   );

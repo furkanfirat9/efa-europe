@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAdmin } from '@/lib/auth/guard';
 import { prisma } from '@/lib/db/prisma';
 import { uploadLabelPdf, deleteLabelPdf } from '@/lib/blob/blobClient';
 import { createLSOrders, cancelLSOrders, getLSOrdersList } from '@/lib/fulfillment/client';
@@ -30,6 +31,8 @@ function isTestOrder(orderId?: string | null, productName?: string | null): bool
  * Fetches all orders from PostgreSQL DB and enriches with real-time status from Logistics Solution API
  */
 export async function GET(request: NextRequest) {
+  const auth = await requireAdmin(request);
+  if (auth.error) return auth.error;
   try {
     // 1. Fetch from Postgres
     let dbOrders: any[] = [];
@@ -125,6 +128,8 @@ export async function GET(request: NextRequest) {
  * 3. Saves full record into Prisma PostgreSQL DB
  */
 export async function POST(request: NextRequest) {
+  const auth = await requireAdmin(request);
+  if (auth.error) return auth.error;
   try {
     const body = await request.json();
     const {
@@ -261,6 +266,8 @@ export async function POST(request: NextRequest) {
  * 4. Updates PostgreSQL DB
  */
 export async function PUT(request: NextRequest) {
+  const auth = await requireAdmin(request);
+  if (auth.error) return auth.error;
   try {
     const body = await request.json();
     const {
@@ -384,6 +391,8 @@ export async function PUT(request: NextRequest) {
  * Cancels the order in LS API and updates status or removes from DB
  */
 export async function DELETE(request: NextRequest) {
+  const auth = await requireAdmin(request);
+  if (auth.error) return auth.error;
   try {
     const { searchParams } = new URL(request.url);
     const orderId = searchParams.get('orderId');
@@ -425,6 +434,55 @@ export async function DELETE(request: NextRequest) {
     console.error('API /fulfillment/orders DELETE Error:', error);
     return NextResponse.json(
       { success: false, error_message: error.message || 'Sipariş iptal edilemedi.' },
+      { status: 500 }
+    );
+  }
+}
+
+/**
+ * PATCH /api/fulfillment/orders
+ * LS'deki göreve dokunmadan yalnızca Polonya deposu (/depo) ekranında görünen notu günceller.
+ */
+export async function PATCH(request: NextRequest) {
+  const auth = await requireAdmin(request);
+  if (auth.error) return auth.error;
+  try {
+    const body = await request.json();
+    const cleanOrderId = String(body?.ozonOrderId ?? '').trim();
+    if (!cleanOrderId) {
+      return NextResponse.json(
+        { success: false, error_message: 'Ozon sipariş numarası zorunludur.' },
+        { status: 400 }
+      );
+    }
+
+    const warehouseNote =
+      typeof body?.warehouseNote === 'string' && body.warehouseNote.trim()
+        ? body.warehouseNote.trim().slice(0, 1000)
+        : null;
+
+    const existing = await prisma.arbitrageOrder.findUnique({
+      where: { ozonOrderId: cleanOrderId },
+      select: { id: true },
+    });
+    if (!existing) {
+      return NextResponse.json(
+        { success: false, error_message: 'Bu siparişe ait fulfillment kaydı bulunamadı.' },
+        { status: 404 }
+      );
+    }
+
+    const updated = await prisma.arbitrageOrder.update({
+      where: { ozonOrderId: cleanOrderId },
+      data: { warehouseNote },
+      select: { ozonOrderId: true, warehouseNote: true },
+    });
+
+    return NextResponse.json({ success: true, order: updated });
+  } catch (error: any) {
+    console.error('API /fulfillment/orders PATCH Error:', error);
+    return NextResponse.json(
+      { success: false, error_message: error.message || 'Depo notu güncellenemedi.' },
       { status: 500 }
     );
   }

@@ -1,4 +1,4 @@
-import { put, del } from '@vercel/blob';
+import { put, del, get } from '@vercel/blob';
 
 /**
  * Uploads a PDF label to Vercel Blob storage
@@ -42,4 +42,19 @@ export async function deleteLabelPdf(url: string): Promise<void> {
   } catch (err) {
     console.error('Failed to delete blob:', url, err);
   }
+}
+
+/**
+ * Özel Vercel Blob dosyasını sunucu tarafında Buffer olarak okur.
+ */
+export async function readPrivateBlobBuffer(url: string): Promise<Buffer> {
+  const result = await get(url, {
+    access: 'private',
+    token: process.env.BLOB_READ_WRITE_TOKEN || undefined,
+  });
+  if (!result || result.statusCode !== 200 || !result.stream) {
+    throw new Error(`Blob dosyası okunamadı [${result?.statusCode ?? 'yanıt yok'}].`);
+  }
+  const ab = await new Response(result.stream).arrayBuffer();
+  return Buffer.from(ab);
 }

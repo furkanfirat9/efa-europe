@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { del, get, put } from '@vercel/blob';
+import { requireAdmin } from '@/lib/auth/guard';
 import { prisma } from '@/lib/db/prisma';
 import { CURRENT_STORE, toSalesDto } from '@/lib/sales-invoices/service';
 
@@ -29,7 +30,9 @@ const removeBlob = async (url: string | null) => {
   }
 };
 
-export async function GET(_request: NextRequest, ctx: RouteContext<'/api/belgeler/satis/[id]/pdf'>) {
+export async function GET(request: NextRequest, ctx: RouteContext<'/api/belgeler/satis/[id]/pdf'>) {
+  const auth = await requireAdmin(request);
+  if (auth.error) return auth.error;
   try {
     const { id } = await ctx.params;
     const inv = await findInvoice(id);
@@ -53,6 +56,8 @@ export async function GET(_request: NextRequest, ctx: RouteContext<'/api/belgele
 }
 
 export async function POST(request: NextRequest, ctx: RouteContext<'/api/belgeler/satis/[id]/pdf'>) {
+  const auth = await requireAdmin(request);
+  if (auth.error) return auth.error;
   try {
     const { id } = await ctx.params;
     const inv = await findInvoice(id);
@@ -88,7 +93,9 @@ export async function POST(request: NextRequest, ctx: RouteContext<'/api/belgele
   }
 }
 
-export async function DELETE(_request: NextRequest, ctx: RouteContext<'/api/belgeler/satis/[id]/pdf'>) {
+export async function DELETE(request: NextRequest, ctx: RouteContext<'/api/belgeler/satis/[id]/pdf'>) {
+  const auth = await requireAdmin(request);
+  if (auth.error) return auth.error;
   try {
     const { id } = await ctx.params;
     const inv = await findInvoice(id);

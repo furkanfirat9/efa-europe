@@ -11,6 +11,7 @@ model ArbitrageOrder {
   id                    String   @id @default(cuid())
   ozonOrderId           String   @unique
   amazonTrackingBarcode String
+  trackingBarcodes      String[] @default([])
   productName           String?
   quantity              Int      @default(1)
   declaredValue         Float    @default(100)
@@ -18,9 +19,12 @@ model ArbitrageOrder {
   widthMm               Int      @default(200)
   heightMm              Int      @default(150)
   weightGr              Int      @default(1200)
+  parcelEstimated       Boolean  @default(false)
   labelPdfUrl           String?
   labelFileName         String?
   note                  String?
+  // Polonya deposu (/depo) takip ekranında gösterilen, yalnızca depoya özel not.
+  warehouseNote         String?
   status                String   @default("wait")
   lsIndocId             String?
   createdAt             DateTime @default(now())
@@ -292,6 +296,8 @@ model PanelUser {
   id             String    @id @default(cuid())
   username       String    @unique
   passwordHash   String
+  // Erişim rolü: "admin" (tam panel) | "warehouse" (yalnızca /depo ve /api/depo).
+  role           String    @default("admin")
   // Oturum ve tanıdık tarayıcı çerezleri bu numarayı taşır. Numara artınca kullanıcının
   // bütün çerezleri geçersiz olur ("Tüm cihazlardan çık", şifre değişikliği).
   sessionVersion Int       @default(0)

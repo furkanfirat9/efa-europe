@@ -20,7 +20,7 @@ export async function POST(request: NextRequest) {
     await prisma.panelUser.update({ where: { id: session.uid }, data: { sessionVersion: { increment: 1 } } });
   }
 
-  const response = NextResponse.json({ success: true });
+  const response = NextResponse.json({ success: true }, { headers: { 'Cache-Control': 'no-store' } });
   response.cookies.set(SESSION_COOKIE, '', clearedCookieOptions);
   if (all) response.cookies.set(DEVICE_COOKIE, '', clearedCookieOptions);
   return response;

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { del } from '@vercel/blob';
+import { requireAdmin } from '@/lib/auth/guard';
 import { prisma } from '@/lib/db/prisma';
 import { isCategoryKey } from '@/lib/documents/categories';
 import { SUPPORTED_CURRENCIES } from '@/lib/fx/evds';
@@ -39,6 +40,8 @@ const DATE_FIELDS = ['documentDate', 'servicePeriodStart', 'servicePeriodEnd'] a
 const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
 
 export async function PATCH(request: NextRequest, ctx: RouteContext<'/api/belgeler/[id]'>) {
+  const auth = await requireAdmin(request);
+  if (auth.error) return auth.error;
   try {
     const { id } = await ctx.params;
     const body = await request.json();
@@ -183,7 +186,9 @@ export async function PATCH(request: NextRequest, ctx: RouteContext<'/api/belgel
   }
 }
 
-export async function DELETE(_request: NextRequest, ctx: RouteContext<'/api/belgeler/[id]'>) {
+export async function DELETE(request: NextRequest, ctx: RouteContext<'/api/belgeler/[id]'>) {
+  const auth = await requireAdmin(request);
+  if (auth.error) return auth.error;
   try {
     const { id } = await ctx.params;
     const existing = await prisma.accountingDocument.findFirst({

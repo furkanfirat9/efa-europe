@@ -3,17 +3,12 @@ import { prisma } from '@/lib/db/prisma';
 
 /**
  * Art arda hatalı giriş sınırı. Hatalı denemeler üç anahtarla sayılır:
- *   - IP adresi
+ *   - IP adresi (başka bir kullanıcının başarılı girişiyle sıfırlanmaz!)
  *   - kullanıcı adı (saldırgan IP değiştirse de aynı hesaba yapılan denemeler sayılır)
  *   - tanıdık tarayıcı (daha önce giriş yapılmış tarayıcının çerezindeki kimlik)
  *
- * Tanıdık tarayıcıdan gelen deneme yalnızca kendi sayacına bakar; böylece saldırgan
- * hesabı kilitlese bile kullanıcı kendi tarayıcısından girebilir. Çerez çalınırsa
- * sınırsız deneme olmasın diye tanıdık tarayıcının da kendi sınırı vardır.
- *
- * Bir anahtarda 15 dakika içinde 5 hatalı deneme olursa o anahtar son hatalı denemeden
- * itibaren 15 dakika kilitlenir. Kilit bitince sayaç sıfırdan başlar. Başarılı giriş,
- * taşıdığı anahtarların sayacını sıfırlar.
+ * TOCTOU yarışını önlemek için deneme scrypt doğrulamasından ÖNCE `reserveAttempt` ile
+ * `success: false` olarak kaydedilir; parola doğruysa `markAttemptSuccess` ile `true` olur.
  */
 
 export const MAX_FAILURES = 5;
@@ -29,18 +24,27 @@ export interface LimitState {
   remaining: number;
 }
 
+const isIpKey = (key: LimitKey): key is { ip: string } => 'ip' in key;
+
 async function keyState(key: LimitKey): Promise<LimitState> {
   const now = Date.now();
   const where = key as Prisma.LoginAttemptWhereInput;
   const windowStart = new Date(now - WINDOW_MS);
 
-  const lastSuccess = await prisma.loginAttempt.findFirst({
-    where: { ...where, success: true, createdAt: { gte: windowStart } },
-    orderBy: { createdAt: 'desc' },
-    select: { createdAt: true },
-  });
+  // { ip } anahtarı başka bir hesabın (ör. warehouse) başarılı girişiyle sıfırlanamaz;
+  // aksi halde aynı IP'den kendi hesabına girip admin deneme sayacını sıfırlamak mümkün olur.
+  let since = windowStart;
+  if (!isIpKey(key)) {
+    const lastSuccess = await prisma.loginAttempt.findFirst({
+      where: { ...where, success: true, createdAt: { gte: windowStart } },
+      orderBy: { createdAt: 'desc' },
+      select: { createdAt: true },
+    });
+    if (lastSuccess?.createdAt) since = lastSuccess.createdAt;
+  }
+
   const failures = await prisma.loginAttempt.findMany({
-    where: { ...where, success: false, createdAt: { gt: lastSuccess?.createdAt ?? windowStart } },
+    where: { ...where, success: false, createdAt: { gt: since } },
     orderBy: { createdAt: 'desc' },
     select: { createdAt: true },
     take: MAX_FAILURES,
@@ -62,15 +66,26 @@ export async function checkLimit(keys: LimitKey[]): Promise<LimitState> {
   };
 }
 
-export async function recordAttempt(attempt: {
+/** scrypt öncesi denemeyi rezerve eder (paralel istek yarışını kapatır). */
+export async function reserveAttempt(attempt: {
   ip: string;
   username: string;
   deviceId: string | null;
-  success: boolean;
-}): Promise<void> {
-  await prisma.loginAttempt.create({ data: attempt });
-  if (attempt.success) {
-    // Kayıtlar inceleme için 90 gün tutulur.
-    await prisma.loginAttempt.deleteMany({ where: { createdAt: { lt: new Date(Date.now() - RETENTION_MS) } } });
-  }
+}): Promise<string> {
+  const row = await prisma.loginAttempt.create({
+    data: { ...attempt, success: false },
+    select: { id: true },
+  });
+  return row.id;
+}
+
+export async function markAttemptSuccess(attemptId: string): Promise<void> {
+  await prisma.loginAttempt.update({
+    where: { id: attemptId },
+    data: { success: true },
+  });
+  // Kayıtlar inceleme için 90 gün tutulur.
+  await prisma.loginAttempt.deleteMany({
+    where: { createdAt: { lt: new Date(Date.now() - RETENTION_MS) } },
+  });
 }

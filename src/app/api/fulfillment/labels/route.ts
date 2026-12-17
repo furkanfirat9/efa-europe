@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { get } from '@vercel/blob';
+import { requireAdmin } from '@/lib/auth/guard';
 import { prisma } from '@/lib/db/prisma';
 
 /**
@@ -12,6 +13,8 @@ import { prisma } from '@/lib/db/prisma';
  *   GET ?orderId=… → etiketi aç
  */
 export async function GET(request: NextRequest) {
+  const auth = await requireAdmin(request);
+  if (auth.error) return auth.error;
   try {
     const orderId = request.nextUrl.searchParams.get('orderId')?.trim();
     if (!orderId) return new NextResponse('Sipariş numarası eksik.', { status: 400 });

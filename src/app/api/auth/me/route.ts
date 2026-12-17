@@ -8,5 +8,8 @@ export async function GET(request: NextRequest) {
   if (!session) {
     return NextResponse.json({ success: false, error_message: 'Oturum yok.' }, { status: 401 });
   }
-  return NextResponse.json({ success: true, username: session.name });
+  return NextResponse.json(
+    { success: true, username: session.name, role: session.role },
+    { headers: { 'Cache-Control': 'no-store' } }
+  );
 }

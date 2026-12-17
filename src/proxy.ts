@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { getValidSession } from '@/lib/auth/guard';
+import { canRoleAccessPath, defaultHomeForRole } from '@/lib/auth/roles';
 import { SESSION_COOKIE, sessionCookieOptions, sessionNeedsTouch, touchSessionToken } from '@/lib/auth/session';
 
 /**
@@ -23,6 +24,7 @@ const isPublic = (pathname: string) => PUBLIC_PATHS.some((p) => pathname === p |
 
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
+  const isApiPath = pathname.toLowerCase().startsWith('/api/');
 
   let session;
   try {
@@ -36,14 +38,24 @@ export async function proxy(request: NextRequest) {
   }
 
   if (isPublic(pathname)) {
-    // Girişi olan kullanıcı giriş sayfasına gelirse panele alınır.
+    // Girişi olan kullanıcı giriş sayfasına gelirse rolünün ana sayfasına alınır.
     if (session && pathname === '/login') {
-      return NextResponse.redirect(new URL('/dashboard', request.url));
+      return NextResponse.redirect(new URL(defaultHomeForRole(session.role), request.url));
     }
     return NextResponse.next();
   }
 
   if (session) {
+    if (!canRoleAccessPath(session.role, pathname)) {
+      if (isApiPath) {
+        return NextResponse.json(
+          { success: false, error_message: 'Bu işlem için yetkiniz yok.' },
+          { status: 403 }
+        );
+      }
+      return NextResponse.redirect(new URL(defaultHomeForRole(session.role), request.url));
+    }
+
     const response = NextResponse.next();
     if (sessionNeedsTouch(session)) {
       response.cookies.set(SESSION_COOKIE, await touchSessionToken(session), sessionCookieOptions(session));
@@ -51,7 +63,7 @@ export async function proxy(request: NextRequest) {
     return response;
   }
 
-  if (pathname.startsWith('/api/')) {
+  if (isApiPath) {
     return NextResponse.json(
       { success: false, error_message: 'Oturum gerekli. Lütfen tekrar giriş yapın.' },
       { status: 401 }
@@ -65,6 +77,10 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Statik dosyalar ve Next'in kendi varlıkları dışındaki her istek buradan geçer.
-  matcher: ['/((?!_next/static|_next/image|.*\\.(?:png|jpg|jpeg|gif|svg|ico|webp|css|js|mjs|map|txt|xml|woff|woff2|ttf)$).*)'],
+  // Tüm /api/* istekleri (sonu dosya uzantısına benzese bile) her zaman buradan geçer;
+  // yalnızca API dışındaki bilinen statik varlık uzantıları hariç tutulur.
+  matcher: [
+    '/api/:path*',
+    '/((?!api/|_next/static|_next/image|.*\\.(?:png|jpg|jpeg|gif|svg|ico|webp|css|js|mjs|map|txt|xml|woff|woff2|ttf)$).*)',
+  ],
 };

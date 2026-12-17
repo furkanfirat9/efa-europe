@@ -3,9 +3,11 @@
  * imzaladığı kısa belgelerdir. Biçim: base64url(payload).base64url(imza) — imza HMAC-SHA256.
  *
  * Bu dosya yalnızca imza ve süreyi kontrol eder. Çerezin iptal edilip edilmediği
- * (kullanıcının oturum sürümü) veritabanına bakılarak `guard.ts` içinde kontrol edilir.
- * Çerezin içeriği gizli değildir, ama imza olmadan üretilemez.
+ * (kullanıcının oturum sürümü ve güncel rolü) veritabanına bakılarak `guard.ts` içinde
+ * kontrol edilir.
  */
+
+import { parseRole, type UserRole } from './roles';
 
 export const SESSION_COOKIE = 'panel_session';
 export const DEVICE_COOKIE = 'panel_device';
@@ -25,6 +27,8 @@ export interface SessionPayload {
   uid: string;
   /** Kullanıcı adı (arayüzde göstermek için) */
   name: string;
+  /** Erişim rolü ("admin" | "warehouse") */
+  role: UserRole;
   /** Kullanıcının oturum sürümü; veritabanındakiyle aynı olmalı */
   ver: number;
   /** Son işlem zamanı, saniye cinsinden unix zamanı */
@@ -45,11 +49,13 @@ export interface DevicePayload {
 
 const encoder = new TextEncoder();
 const now = () => Math.floor(Date.now() / 1000);
+const BASE64URL_RE = /^[A-Za-z0-9_-]+$/;
 
 const toBase64Url = (bytes: Uint8Array) =>
   btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
 const fromBase64Url = (value: string) => {
+  if (!BASE64URL_RE.test(value)) throw new Error('Invalid base64url');
   const base64 = value.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(value.length / 4) * 4, '=');
   return Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
 };
@@ -80,8 +86,10 @@ async function verify<T extends SessionPayload | DevicePayload>(
   token: string | null | undefined,
   typ: T['typ']
 ): Promise<T | null> {
-  if (!token) return null;
-  const [body, signature] = token.split('.');
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [body, signature] = parts;
   if (!body || !signature) return null;
 
   try {
@@ -89,20 +97,42 @@ async function verify<T extends SessionPayload | DevicePayload>(
     if (!valid) return null;
 
     const payload = JSON.parse(new TextDecoder().decode(fromBase64Url(body))) as T;
-    if (payload?.typ !== typ || !payload.uid || typeof payload.ver !== 'number') return null;
-    if (typeof payload.exp !== 'number' || payload.exp <= now()) return null;
+    if (
+      !payload ||
+      payload.typ !== typ ||
+      typeof payload.uid !== 'string' ||
+      !payload.uid ||
+      typeof payload.name !== 'string' ||
+      !payload.name ||
+      !Number.isInteger(payload.ver) ||
+      payload.ver < 0 ||
+      typeof payload.exp !== 'number' ||
+      payload.exp <= now()
+    ) {
+      return null;
+    }
     return payload;
   } catch {
     return null;
   }
 }
 
-export function createSessionToken(user: { id: string; username: string; sessionVersion: number }): Promise<string> {
+export function createSessionToken(user: {
+  id: string;
+  username: string;
+  role: string;
+  sessionVersion: number;
+}): Promise<string> {
+  const role = parseRole(user.role);
+  if (!role) {
+    throw new Error(`Geçersiz kullanıcı rolü: ${user.role}`);
+  }
   const t = now();
   return sign({
     typ: 'session',
     uid: user.id,
     name: user.username,
+    role,
     ver: user.sessionVersion,
     act: t,
     exp: t + SESSION_MAX_AGE_SECONDS,
@@ -118,7 +148,11 @@ export async function readSessionToken(token?: string | null): Promise<SessionPa
   const payload = await verify<SessionPayload>(token, 'session');
   if (!payload || typeof payload.act !== 'number') return null;
   if (payload.act + SESSION_IDLE_SECONDS <= now()) return null;
-  return payload;
+  // Eski rol alanı içermeyen çerezlerde guard.ts DB'deki gerçek rolle doğrular;
+  // açık ama geçersiz rol taşıyan çerezler derhal reddedilir.
+  const parsedRole = payload.role === undefined ? null : parseRole(payload.role);
+  if (payload.role !== undefined && !parsedRole) return null;
+  return { ...payload, role: parsedRole ?? 'warehouse' };
 }
 
 /** Son işlem zamanı yenilenmeli mi? */
@@ -140,7 +174,7 @@ export function createDeviceToken(
 
 export async function readDeviceToken(token?: string | null): Promise<DevicePayload | null> {
   const payload = await verify<DevicePayload>(token, 'device');
-  return payload?.did ? payload : null;
+  return payload && typeof payload.did === 'string' && payload.did ? payload : null;
 }
 
 const baseCookieOptions = {
