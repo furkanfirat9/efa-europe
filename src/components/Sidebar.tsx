@@ -8,7 +8,6 @@ import {
   Package,
   Layers,
   FolderTree,
-  ShoppingBag,
   Calculator,
   TrendingUp,
   ArrowUpRight,
@@ -44,6 +43,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/shadcn/dropdown-menu';
+
+import { EfaMark } from '@/components/EfaLogo';
 
 interface NavItem {
   name: string;
@@ -129,9 +130,9 @@ export default function Sidebar() {
           tabIndex={collapsed ? 0 : -1}
           title={collapsed ? 'Menüyü aç' : undefined}
           aria-label="Menüyü aç"
-          className="group/logo relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-iris text-white pointer-events-none sb-narrow:pointer-events-auto"
+          className="group/logo relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#132A52] text-white ring-1 ring-white/10 pointer-events-none sb-narrow:pointer-events-auto"
         >
-          <ShoppingBag className="h-4 w-4 transition-opacity sb-narrow:group-hover/logo:opacity-0" />
+          <EfaMark className="h-8 w-8 transition-opacity sb-narrow:group-hover/logo:opacity-0" />
           <PanelLeftOpen className="absolute h-4 w-4 opacity-0 transition-opacity sb-narrow:group-hover/logo:opacity-100" />
         </button>
         <div className={`min-w-0 flex-1 ${LABEL}`}>

@@ -12,9 +12,9 @@ import {
   Loader2,
   Lock,
   LogIn,
-  ShoppingBag,
   User,
 } from 'lucide-react';
+import { EfaLogo } from '@/components/EfaLogo';
 import { Alert, AlertDescription, AlertTitle } from '@/components/shadcn/alert';
 import { Button } from '@/components/shadcn/button';
 import {
@@ -335,12 +335,7 @@ export function LoginClient({
     <div className="grid min-h-svh bg-background text-foreground lg:grid-cols-2">
       <div className="flex flex-col gap-4 p-6 md:p-10">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 font-medium">
-            <div className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
-              <ShoppingBag className="size-4" />
-            </div>
-            EFA Europe
-          </div>
+          <EfaLogo />
           <LanguageSwitcher locale={locale} onChange={handleLocaleChange} />
         </div>
         <div className="flex flex-1 items-center justify-center">
