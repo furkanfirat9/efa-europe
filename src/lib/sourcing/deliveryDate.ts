@@ -34,3 +34,29 @@ export function deliveryDays(text: string | null | undefined, scannedAt: Date | 
   if (!m[3] && date < scanDay - PAST_TOLERANCE_DAYS * DAY_MS) date = Date.UTC(year + 1, MONTHS[m[2]], Number(m[1]));
   return Math.round((date - scanDay) / DAY_MS);
 }
+
+/**
+ * Stok yazısındaki kargo hazırlık süresi (teslimat tarihi boş gelse bile geç teslimatı yakalar):
+ *   "Wysyłka zazwyczaj w ciągu 6–7 miesięcy" → 181 gün · "2–3 tygodni" → 15 gün · "6–7 dni" → 7 gün
+ *   "Genellikle 2–3 hafta içinde kargoya verilir" · "Versandfertig in 1 bis 2 Monaten"
+ *   "Bu ürün 1 Ocak 2028 tarihinde piyasaya çıkacak" → tarih üzerinden gün sayısı
+ * Kargo çıkışı sonrası en az 1 gün yol eklenir (1–2 gün → 2 gün, 6–7 gün → 7 gün > 6).
+ */
+const DISPATCH_DURATION =
+  /(\d{1,2})\s*(?:(?:[-–]|bis|do)\s*\d{1,2}\s*)?(gün|hafta|ay|tag(?:en)?|woch(?:e|en)|monat(?:e|en)?|dzie[nń]|dni(?:ach)?|tydzie[nń]|tygodni(?:ach|e|a)?|miesi[aą]c(?:a|e|y)?|miesi[eę]cy)(?!\p{L})/iu;
+
+export function dispatchDays(availability: string | null | undefined, scannedAt: Date | null | undefined) {
+  if (!availability) return null;
+  const byDate = deliveryDays(availability, scannedAt);
+  const m = availability.toLowerCase().match(DISPATCH_DURATION);
+  let byDur: number | null = null;
+  if (m) {
+    const n = Number(m[1]);
+    const u = m[2];
+    const mult = /^(ay|monat|miesi)/i.test(u) ? 30 : /^(hafta|woch|tydz|tygod)/i.test(u) ? 7 : 1;
+    byDur = n * mult + 1;
+  }
+  if (byDate == null) return byDur;
+  if (byDur == null) return byDate;
+  return Math.max(byDate, byDur);
+}

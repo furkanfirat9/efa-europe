@@ -6,7 +6,7 @@ import { getEcbEurPln, getEcbEurUsd } from '@/lib/fx/ecb';
 import { getOzonHeaders, ozonFetch } from '@/lib/ozon/gate';
 import type { OrderProfitBreakdown } from '@/lib/orders/profit';
 import { pickBestOffer, SOURCING, type CeneoOffer, type RejectedOffer } from '@/lib/sourcing/ceneoRules';
-import { deliveryDays } from '@/lib/sourcing/deliveryDate';
+import { deliveryDays, dispatchDays } from '@/lib/sourcing/deliveryDate';
 import {
   OZON_GLOBAL_FEES,
   PRICING,
@@ -56,9 +56,9 @@ interface SupplyOffer {
   outlier?: boolean;
 }
 
-/** En erken teslim Ozon'un gönderim süresini kaçırıyor: stokta görünse de sipariş zamanında çıkamaz (X9000/10: 16-30 Kasım) */
-const deliversLate = (text: string | null, scannedAt: Date | null) =>
-  (deliveryDays(text, scannedAt) ?? 0) > PRICING.maxDeliveryDays;
+/** En erken teslim ya da stok yazısındaki kargo süresi Ozon'un gönderim süresini kaçırıyor (HF3531/01: 6–7 miesięcy, teslim tarihi boş) */
+const deliversLate = (deliveryText: string | null, availability: string | null, scannedAt: Date | null) =>
+  Math.max(deliveryDays(deliveryText, scannedAt) ?? 0, dispatchDays(availability, scannedAt) ?? 0) > PRICING.maxDeliveryDays;
 
 /** Ürünün Ceneo seçimine girdileri; maliyet hesabı ve /ceneo-kontrol aynısını kullanır */
 export const ceneoPickInput = (src: ProductSource) => ({
@@ -94,7 +94,7 @@ function supplyOffers(src: ProductSource | undefined, eurPln: number): SupplyOff
       netEur,
       shippingEur: PRICING.amazonShippingEur,
       fxPct: PRICING.bankFxPct.EUR,
-      buyable: !!(src.inStock && src.soldByAmazon) && !deliversLate(src.deliveryText, src.checkedAt),
+      buyable: !!(src.inStock && src.soldByAmazon) && !deliversLate(src.deliveryText, src.availability, src.checkedAt),
       soldByAmazon: !!src.soldByAmazon,
     });
   }
@@ -111,7 +111,7 @@ function supplyOffers(src: ProductSource | undefined, eurPln: number): SupplyOff
       netEur: grossEur / (1 + PRICING.plVatRate),
       shippingEur: freeShipping ? 0 : PRICING.amazonShippingEur,
       fxPct: PRICING.bankFxPct.PLN,
-      buyable: (!!(src.plInStock && src.plSoldByAmazon) && !deliversLate(src.plDeliveryText, src.plCheckedAt)) || cartHidden,
+      buyable: (!!(src.plInStock && src.plSoldByAmazon) && !deliversLate(src.plDeliveryText, src.plAvailability, src.plCheckedAt)) || cartHidden,
       soldByAmazon: !!src.plSoldByAmazon,
     });
   }
